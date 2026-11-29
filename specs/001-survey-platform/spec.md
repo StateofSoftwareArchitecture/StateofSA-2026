@@ -23,6 +23,8 @@ A survey participant opens the State of Software Architecture Survey, reviews th
 1. **Given** a participant opens the active survey, **When** they review the background and begin, **Then** the survey presents the applicable questions and explains how responses will be used.
 2. **Given** a participant is answering required questions, **When** they omit a required response or provide an invalid response, **Then** the system identifies the affected questions without discarding entered answers.
 3. **Given** a participant has completed all required questions, **When** they review and confirm submission, **Then** the system records the submission once and provides confirmation.
+4. **Given** a participant is answering a survey page, **When** they advance or return through the survey, **Then** the page header displays the survey categories and visually progresses through categories as applicable questions are answered.
+5. **Given** a survey page contains a list of questions, **When** the participant scrolls through the page, **Then** the system displays and updates an accessible indicator of the participant's relative scroll position within that question list.
 
 ---
 
@@ -58,7 +60,7 @@ A visitor uses a public-facing website to understand the survey's purpose, backg
 
 ### User Story 4 - Sign In and Participate (Priority: P1)
 
-A survey participant uses OAuth2 social login to authenticate, receives a role-based participant identity, resumes authorized survey work, and submits a response through the protected survey-taking runtime.
+A survey participant uses OAuth2 social login to authenticate, receives a role-based participant identity, resumes authorized survey work, and submits a response through the protected survey-taking runtime. The participant's email address is the primary key for the account, so the same person is recognized across social identity sources such as LinkedIn and Google.
 
 **Why this priority**: OAuth2 social login provides a persistent, secure identity while role assignments separate participants from administrators.
 
@@ -89,17 +91,22 @@ An authorized administrator manages participant accounts and role assignments fr
 
 ### User Story 6 - Configure Survey Questions (Priority: P1)
 
-An authorized administrator creates, updates, reorders, activates, and retires questions through a question configuration engine in the admin panel.
+An authorized administrator creates, updates, reorders, activates, and retires questions through a question configuration engine in the admin panel. The question configuration engine provides a clear list view with an interactable row for each question and an additional graphical flow view that shows question connections beginning with the first question.
 
-**Why this priority**: Centralized question configuration enables survey evolution without relying on source-code changes for ordinary questionnaire updates.
+**Why this priority**: Centralized question configuration enables survey evolution without relying on source-code changes for ordinary questionnaire updates. The list and graphical views let administrators manage question details and understand the complete survey flow.
 
 **Independent Test**: Can be fully tested by creating and publishing a question configuration, completing a matching participant survey, and confirming that the configuration is stored in MongoDB and controls the rendered questions.
 
 **Acceptance Scenarios**:
 
-1. **Given** an administrator opens question configuration, **When** they create or edit a question, **Then** the system validates the question and stores the draft in MongoDB.
-2. **Given** a valid question configuration is published, **When** participants open the active survey, **Then** the system renders only applicable active questions.
-3. **Given** an administrator retires a question, **When** the configuration is published, **Then** the system excludes it from new submissions while preserving historical submission meaning.
+1. **Given** an administrator opens question configuration, **When** they view the list, **Then** each question appears as a clear interactable row that exposes its configuration and editing actions.
+2. **Given** an administrator creates or edits a question, **When** they validate the question, **Then** the system stores the draft in MongoDB.
+3. **Given** a valid question configuration is published, **When** participants open the active survey, **Then** the system renders only applicable active questions.
+4. **Given** an administrator retires a question, **When** the configuration is published, **Then** the system excludes it from new submissions while preserving historical submission meaning.
+5. **Given** an administrator opens the graphical flow view, **When** the configured question flow is rendered, **Then** the system graphically connects each question in sequence beginning with the first question and represents optional questions with dotted connecting lines.
+6. **Given** an administrator reorders questions in the graphical flow view, **When** the new order is saved and published, **Then** the question sequence is updated consistently across the list view and participant experience.
+7. **Given** an administrator proposes a graph move that would place a branched question before or parallel to its branch root, **When** the proposed order is validated, **Then** the system prevents publication and identifies the graph conflict unless the administrator also updates the branch rules into a valid, unambiguous flow.
+8. **Given** an administrator configures a question, **When** they add an optional informational block, **Then** the block is displayed below the question text and above the answer controls, with localized text and approved links or images.
 
 ---
 
@@ -147,6 +154,10 @@ An authorized administrator builds a complete survey from configurable question 
 2. **Given** a participant enters the survey, **When** the participant session is created, **Then** the system assigns a non-user-facing random ID and applies the configured scale direction and option randomization consistently for that participant.
 3. **Given** display, skip, and piping rules are configured, **When** prior answers change, **Then** the system updates the visible questions and subsequent text or response sets according to the rules.
 4. **Given** response collection is locked, **When** an administrator attempts to change answer-affecting configuration, **Then** the system prevents changes that would invalidate or alter previously stored answers.
+5. **Given** a participant answers mutually exclusive branches A or B, **When** they return to the branching question and change their selection to activate the other branch, **Then** the system removes or deactivates answers from the previously selected branch and stores only answers applicable to the newly selected branch.
+6. **Given** a participant changes answers on a survey page, **When** they navigate within the page or switch answers for branch or display-rule changes, **Then** the system retrieves the applicable stored values from the current page's client-side cache without writing them to MongoDB until page navigation occurs.
+7. **Given** a participant exits the survey or continues to another survey page, **When** page navigation occurs, **Then** the system persists all answers from the departing page to the database and clears that page's client-side answer cache before the next page is loaded.
+8. **Given** a participant returns to a previously completed or departing survey page, **When** that page is loaded, **Then** the system restores the participant's answers from MongoDB and initializes a new client-side cache for that page only.
 
 ---
 
@@ -160,7 +171,7 @@ A visitor sees the survey sponsors prominently beneath the public website hero i
 
 **Acceptance Scenarios**:
 
-1. **Given** the public website loads, **When** the visitor reaches the content immediately below the hero, **Then** the system displays the sponsor section and active sponsor entries.
+1. **Given** the public website loads, **When** the visitor reaches the content immediately beneath the hero, **Then** the system displays the sponsor section and active sponsor entries.
 2. **Given** a sponsor provides a logo and optional link, **When** the visitor activates the sponsor entry, **Then** the system opens the configured sponsor destination in an accessible manner.
 3. **Given** a sponsor entry does not have a link or is text-only, **When** the visitor views it, **Then** the system presents the sponsor name and any approved image or description without implying an action.
 
@@ -199,6 +210,8 @@ A visitor or participant selects a supported language and receives the complete 
 - MongoDB data is unavailable during user administration, question configuration, or result export.
 - Randomized scale direction or response-option order must remain stable within an active participant session.
 - Exclusive multiselect options conflict with another selected option or open-text details are incomplete.
+- A participant changes mutually exclusive branch answers and returns to the branching point before navigating away from the page.
+- A participant exits or continues to another survey page before page-level in-memory answers are persisted.
 - Display or skip rules reference an answer, question, or response option that was deleted or changed.
 - CSV question import contains missing IDs, unsupported types, invalid validation, or conflicting answer options.
 - An administrator attempts to edit answer-affecting configuration after the survey database has been locked.
@@ -213,7 +226,9 @@ A visitor or participant selects a supported language and receives the complete 
 - **FR-002**: The system MUST display only the survey questions that apply to the participant's selected context and remain within an active survey period.
 - **FR-003**: The system MUST support text, choice, multi-choice, numeric, and optional open-ended survey responses where defined by the survey.
 - **FR-004**: The system MUST validate required and format-specific responses and identify the specific unresolved questions before submission.
-- **FR-005**: The system MUST allow participants to review all entered responses before final submission.
+- **FR-005**: The system MUST allow participants to review and return to any question to edit all entered responses before final submission.
+- **FR-005a**: While the survey is in progress, the system MUST display the applicable survey categories at the top of each survey page and update their visual progress state as the participant answers questions and moves through pages.
+- **FR-005b**: On each survey page, the system MUST display the questions in a clear list and provide an accessible indicator of the participant's relative scroll position within that question list.
 - **FR-006**: The system MUST record a participant's final survey submission once and provide an acknowledgement of successful submission.
 - **FR-007**: The system MUST prevent duplicate submissions unless the survey explicitly authorizes a participant to revise or resubmit.
 - **FR-008**: The system MUST preserve entered responses for recovery after an interruption when the participant resumes in the same available session.
@@ -250,18 +265,20 @@ A visitor or participant selects a supported language and receives the complete 
 - **FR-030**: A participant MUST NOT access administration routes or data unless authorization confirms an administrator role.
 - **FR-031**: The question engine MUST support directions, scale, multiselect, single select, essay, and short text question types.
 - **FR-032**: Directions MUST display localized informational text without collecting a participant response.
+- **FR-032a**: Each question MAY include a small optional informational block displayed below the question text and above the answer controls.
+- **FR-032b**: An informational block MUST support localized text, accessible links, and embedded approved images, with no required participant response.
 - **FR-033**: Scale questions MUST support configurable minimum and maximum values and optional labels for each value.
 - **FR-034**: Scale questions MUST support random participant assignment to forward or backward scale direction so labels remain consistently ordered for that participant.
-- **FR-035**: Multiselect questions MUST support display randomization, anchored bottom options, exclusive options, and open-text detail associated with a selected option.
+- **FR-035**: Multiselect questions MUST support display randomization, anchored bottom options, exclusive options, maximum limit of selectable answers, and open-text detail associated with a selected option.
 - **FR-036**: Single-select questions MUST support display randomization and anchored bottom options.
 - **FR-037**: Essay questions MUST provide a large text response area.
 - **FR-038**: Short-text questions MUST provide a small text response area with configurable numeric-only, character-limit, format, and submission-format validation.
-- **FR-039**: The system MUST assign every participant a random participant ID and every survey item and response option a persistent item ID or option ID.
+- **FR-039**: The system MUST assign every participant a random participant ID and every survey item and response option a persistent item ID or option ID that does not change upon editing. Deleted question IDs and response-option IDs MUST remain retired and MUST NOT be reused for subsequently created questions or options.
 - **FR-040**: Administrators MUST be able to mark survey items required.
-- **FR-041**: Administrators MUST be able to move questions before or after another selected question.
+- **FR-041**: Administrators MUST be able to move questions before or after another selected question. The system MUST validate every proposed move against the configured question graph and MUST prevent or clearly require remediation for moves that place a branched question before or in parallel with its branch root, unless the move also updates the graph rules into a valid, unambiguous flow.
 - **FR-042**: The question engine MUST support display rules and skip rules based on configured prior-answer conditions.
 - **FR-043**: Administrators MUST be able to edit question text, question type, and response options after creation and add or delete response options.
-- **FR-044**: Administrators MUST be able to delete questions or response options while preserving the meaning and integrity of existing submissions.
+- **FR-044**: Administrators MUST be able to delete questions or response options while preserving the meaning and integrity of existing submissions. Deleted question IDs and response-option IDs MUST remain retired and MUST NOT be reassigned to later-created questions or options.
 - **FR-045**: Administrators MUST be able to bulk upload survey questions and options through CSV files.
 - **FR-046**: Administrators MUST be able to export all survey answers, including complete response detail, in an authorized export format.
 - **FR-047**: Administrators MUST be able to lock the answer database against answer-affecting configuration changes after collection begins or at a configured lock point.
@@ -327,7 +344,7 @@ A visitor or participant selects a supported language and receives the complete 
 - **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, and all submitted response detail.
 - **SC-019**: Published localized survey and results content passes the applicable ADA and strictest selected worldwide accessibility review for each supported locale.
 - **SC-020**: Answer-affecting configuration changes are blocked 100% of the time while the answer database is locked.
-- **SC-021**: In at least 95% of tested public desktop and mobile sessions, the sponsor section appears immediately below the hero and every active sponsor entry has readable text or an accessible image alternative.
+- **SC-021**: In at least 95% of tested public desktop and mobile sessions, the sponsor section appears immediately beneath the hero and every active sponsor entry has readable text or an accessible image alternative.
 - **SC-022**: Sponsor entries are accessible and readable, with 100% compliance to the configured display order and active state.
 - **SC-023**: Sponsor logos and text branding are displayed correctly, and destination links, when available, open as configured.
 - **SC-024**: Adding a supported language requires only one locale file and locale registration, with no component-level duplicate translation text.
