@@ -1,0 +1,361 @@
+# Feature Specification: State of Software Architecture Survey Platform
+
+**Feature Branch**: `[001-survey-platform]`
+
+**Created**: 2026-11-29
+
+**Status**: Draft
+
+**Input**: User description: "The State of Software Architecture Survey will serve as the main system intaking information from survey users, providing background, and results."
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Complete the Architecture Survey (Priority: P1)
+
+A survey participant opens the State of Software Architecture Survey, reviews the survey background and instructions, answers the available questions, reviews their responses, and submits the survey.
+
+**Why this priority**: Survey response collection is the primary purpose of the platform and produces the evidence needed to generate results.
+
+**Independent Test**: Can be fully tested by entering a new participant session, completing every required question, and confirming that one valid submission is recorded.
+
+**Acceptance Scenarios**:
+
+1. **Given** a participant opens the active survey, **When** they review the background and begin, **Then** the survey presents the applicable questions and explains how responses will be used.
+2. **Given** a participant is answering required questions, **When** they omit a required response or provide an invalid response, **Then** the system identifies the affected questions without discarding entered answers.
+3. **Given** a participant has completed all required questions, **When** they review and confirm submission, **Then** the system records the submission once and provides confirmation.
+
+---
+
+### User Story 2 - Learn About the Survey (Priority: P2)
+
+A visitor reads the survey's background, purpose, scope, methodology summary, participation expectations, and privacy information before deciding whether to participate.
+
+**Why this priority**: Clear context builds participant trust and helps users provide informed, accurate responses.
+
+**Independent Test**: Can be fully tested by opening the background area as a visitor and confirming that all required informational sections are available and understandable.
+
+**Acceptance Scenarios**:
+
+1. **Given** a visitor opens the platform, **When** they select the background or about section, **Then** the system presents the survey purpose, scope, and participation information.
+2. **Given** a visitor reaches the privacy information, **When** they review it, **Then** the system explains how submitted information is handled and what participation implies.
+
+---
+
+### User Story 3 - Browse Public Survey Information (Priority: P1)
+
+A visitor uses a public-facing website to understand the survey's purpose, background, methodology, participation guidance, and published findings without requiring an account or access to survey-taking features.
+
+**Why this priority**: A public information experience establishes trust and clearly distinguishes informational content from the protected survey-taking runtime.
+
+**Independent Test**: Can be fully tested by navigating the public website as an unauthenticated visitor and confirming that static background and published result content is available without survey or administration access.
+
+**Acceptance Scenarios**:
+
+1. **Given** an unauthenticated visitor opens the public website, **When** they browse the survey overview, **Then** the system presents purpose, background, methodology summary, and participation guidance.
+2. **Given** published findings are available, **When** a visitor selects them, **Then** the system presents the public results and their collection context without requiring sign-in.
+
+---
+
+### User Story 4 - Sign In and Participate (Priority: P1)
+
+A survey participant uses OAuth2 social login to authenticate, receives a role-based participant identity, resumes authorized survey work, and submits a response through the protected survey-taking runtime.
+
+**Why this priority**: OAuth2 social login provides a persistent, secure identity while role assignments separate participants from administrators.
+
+**Independent Test**: Can be fully tested by signing in through a configured social identity provider, confirming that the resulting MongoDB-backed identity is assigned the participant role, completing the survey, and preventing access to administrator features.
+
+**Acceptance Scenarios**:
+
+1. **Given** a visitor selects a configured social login, **When** OAuth2 authentication succeeds, **Then** the system creates or retrieves the participant account and begins an authorized survey session.
+2. **Given** OAuth2 authentication fails or is cancelled, **When** the visitor returns to the survey runtime, **Then** the system provides an actionable error and does not create or authorize an account.
+3. **Given** an authenticated participant attempts to open an administration route, **When** authorization is checked, **Then** the system denies access unless the account has an administrator role.
+
+---
+
+### User Story 5 - Administer Users (Priority: P1)
+
+An authorized administrator manages participant accounts and role assignments from a protected admin panel.
+
+**Why this priority**: Basic user administration protects account operations and is required to maintain trusted access to the survey and administration runtime.
+
+**Independent Test**: Can be fully tested by an administrator searching, viewing, changing a role, or disabling an account while MongoDB records the resulting account state.
+
+**Acceptance Scenarios**:
+
+1. **Given** an administrator opens user administration, **When** they search or select a user, **Then** the system displays authorized account and role information.
+2. **Given** an administrator updates a user's role or access state, **When** the change is confirmed, **Then** the system persists the update in MongoDB and enforces it for subsequent sessions.
+
+---
+
+### User Story 6 - Configure Survey Questions (Priority: P1)
+
+An authorized administrator creates, updates, reorders, activates, and retires questions through a question configuration engine in the admin panel.
+
+**Why this priority**: Centralized question configuration enables survey evolution without relying on source-code changes for ordinary questionnaire updates.
+
+**Independent Test**: Can be fully tested by creating and publishing a question configuration, completing a matching participant survey, and confirming that the configuration is stored in MongoDB and controls the rendered questions.
+
+**Acceptance Scenarios**:
+
+1. **Given** an administrator opens question configuration, **When** they create or edit a question, **Then** the system validates the question and stores the draft in MongoDB.
+2. **Given** a valid question configuration is published, **When** participants open the active survey, **Then** the system renders only applicable active questions.
+3. **Given** an administrator retires a question, **When** the configuration is published, **Then** the system excludes it from new submissions while preserving historical submission meaning.
+
+---
+
+### User Story 7 - Review and Download Results (Priority: P1)
+
+An authorized administrator views aggregated survey results and downloads result data or reports from the admin panel.
+
+**Why this priority**: Controlled result access is a core administrative function and supports analysis, reporting, and evidence review.
+
+**Independent Test**: Can be fully tested by an administrator viewing MongoDB-backed submissions through an aggregated results view and downloading a report containing the selected data.
+
+**Acceptance Scenarios**:
+
+1. **Given** finalized submissions exist, **When** an administrator opens results, **Then** the system displays aggregation summaries and collection context from MongoDB.
+2. **Given** an administrator requests a download, **When** a supported export is selected and authorized, **Then** the system provides the requested result data while applying the configured privacy and export rules.
+
+---
+
+### User Story 8 - View and Understand Survey Results (Priority: P2)
+
+A participant or public visitor views published survey results, understands the summary context, and compares relevant result groups without being required to submit a response.
+
+**Why this priority**: Publishing results provides value to people who contribute context and supports broader learning across the software architecture community.
+
+**Independent Test**: Can be fully tested by opening the results area and viewing a published summary with supporting context and available filtering or grouping.
+
+**Acceptance Scenarios**:
+
+1. **Given** published results are available, **When** a visitor opens the results area, **Then** the system presents an understandable summary and the conditions under which the results were collected.
+2. **Given** result categories are available, **When** a visitor chooses a supported group or filter, **Then** the system updates the displayed results while clearly indicating the selected view and its limitations.
+
+---
+
+### User Story 9 - Build and Operate a Configurable Survey (Priority: P1)
+
+An authorized administrator builds a complete survey from configurable question types and rules, while participants receive the configured flow with stable identifiers, accessibility, localization, and appropriate randomization.
+
+**Why this priority**: The question engine is the core authoring and delivery mechanism for collecting consistent, reusable survey data.
+
+**Independent Test**: Can be fully tested by creating a CSV or manually configured survey containing all supported question types and rules, publishing it, completing it as two randomized participants, and exporting the complete answer data.
+
+**Acceptance Scenarios**:
+
+1. **Given** an administrator selects a supported question type, **When** they configure text, validation, options, and placement, **Then** the system persists a valid question with a unique item ID and ready-to-preview configuration.
+2. **Given** a participant enters the survey, **When** the participant session is created, **Then** the system assigns a non-user-facing random ID and applies the configured scale direction and option randomization consistently for that participant.
+3. **Given** display, skip, and piping rules are configured, **When** prior answers change, **Then** the system updates the visible questions and subsequent text or response sets according to the rules.
+4. **Given** response collection is locked, **When** an administrator attempts to change answer-affecting configuration, **Then** the system prevents changes that would invalidate or alter previously stored answers.
+
+---
+
+### User Story 10 - View Survey Sponsors (Priority: P2)
+
+A visitor sees the survey sponsors prominently beneath the public website hero image and can understand or follow sponsor-provided links when available.
+
+**Why this priority**: Sponsor recognition communicates support for the survey and may lead visitors to sponsor information.
+
+**Independent Test**: Can be fully tested by opening the public home page and confirming that the sponsor section appears directly below the hero and that each configured sponsor is accessible and readable.
+
+**Acceptance Scenarios**:
+
+1. **Given** the public website loads, **When** the visitor reaches the content immediately below the hero, **Then** the system displays the sponsor section and active sponsor entries.
+2. **Given** a sponsor provides a logo and optional link, **When** the visitor activates the sponsor entry, **Then** the system opens the configured sponsor destination in an accessible manner.
+3. **Given** a sponsor entry does not have a link or is text-only, **When** the visitor views it, **Then** the system presents the sponsor name and any approved image or description without implying an action.
+
+---
+
+### User Story 11 - Switch the Website Language (Priority: P1)
+
+A visitor or participant selects a supported language and receives the complete public or protected experience in that language from a single modular language file.
+
+**Why this priority**: A consistent, reusable localization module enables the project to support many languages without duplicating or restructuring the website.
+
+**Independent Test**: Can be fully tested by enabling two languages, switching locale, and confirming that navigation, survey content, results, forms, validation messages, and accessibility text come from the corresponding language file.
+
+**Acceptance Scenarios**:
+
+1. **Given** a locale file exists for a supported language, **When** a visitor selects that language, **Then** the system applies its text across applicable public and protected pages.
+2. **Given** a new language file is added, **When** all required keys are present, **Then** the system makes the language available without source changes to page components.
+3. **Given** a locale key is missing or unavailable, **When** the page renders, **Then** the system reports or records the gap and uses an explicitly configured fallback without leaking untranslated placeholders.
+4. **Given** a supported language uses right-to-left layout, **When** that locale is selected, **Then** the system applies corresponding text direction and mirrored reading behavior without changing meaning or functionality.
+
+---
+
+### Edge Cases
+
+- A participant closes or loses connectivity during the survey and attempts to resume or submit from another session.
+- A participant attempts to submit the same response more than once.
+- A survey is closed or not yet open for participation.
+- A participant submits incomplete or conflicting required responses.
+- Results are not yet published or include too few responses to display responsibly.
+- Account registration or sign-in fails because the MongoDB repository is unavailable or credentials are rejected.
+- A participant requests password recovery or attempts to access another participant's account.
+- Survey content or published results are opened on assistive technology or small-screen devices.
+- OAuth2 sign-in is unavailable, cancelled, or rejected by a social provider.
+- A social provider identity has conflicting account details or is not authorized for a protected route.
+- An administrator role is removed while an existing session remains active.
+- MongoDB data is unavailable during user administration, question configuration, or result export.
+- Randomized scale direction or response-option order must remain stable within an active participant session.
+- Exclusive multiselect options conflict with another selected option or open-text details are incomplete.
+- Display or skip rules reference an answer, question, or response option that was deleted or changed.
+- CSV question import contains missing IDs, unsupported types, invalid validation, or conflicting answer options.
+- An administrator attempts to edit answer-affecting configuration after the survey database has been locked.
+- A requested locale is incomplete or an accessibility requirement cannot be met for a localized asset.
+- A language is added or updated without corresponding changes to the locale configuration or approved review.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The system MUST present survey background, purpose, scope, participation guidance, and privacy information before or during participation.
+- **FR-002**: The system MUST display only the survey questions that apply to the participant's selected context and remain within an active survey period.
+- **FR-003**: The system MUST support text, choice, multi-choice, numeric, and optional open-ended survey responses where defined by the survey.
+- **FR-004**: The system MUST validate required and format-specific responses and identify the specific unresolved questions before submission.
+- **FR-005**: The system MUST allow participants to review all entered responses before final submission.
+- **FR-006**: The system MUST record a participant's final survey submission once and provide an acknowledgement of successful submission.
+- **FR-007**: The system MUST prevent duplicate submissions unless the survey explicitly authorizes a participant to revise or resubmit.
+- **FR-008**: The system MUST preserve entered responses for recovery after an interruption when the participant resumes in the same available session.
+- **FR-009**: The system MUST present published survey results with collection context, effective date, and applicable sample limitations.
+- **FR-010**: The system MUST support a public or participant-accessible results view without requiring submission of a new response.
+- **FR-011**: The system MUST aggregate responses only into published views that protect individual participant privacy.
+- **FR-012**: The system MUST prevent unpublished, incomplete, or insufficiently sized result groups from being displayed publicly.
+- **FR-013**: The system MUST distinguish active, closed, forthcoming, and unpublished survey states with appropriate participant-facing messages.
+- **FR-014**: The system MUST provide usable navigation for assistive technologies and small-screen devices.
+- **FR-015**: The system MUST maintain an audit trail of survey configuration changes and final submission counts without exposing participant responses publicly.
+- **FR-016**: The system MUST make survey and results content available in a format understandable to non-technical stakeholders.
+- **FR-017**: The system MUST allow visitors to register for an account with a unique identity and valid credentials.
+- **FR-018**: The system MUST authenticate registered participants and restore access to their account and survey work.
+- **FR-019**: The system MUST store account information in a MongoDB repository and prevent duplicate registrations.
+- **FR-020**: The implementation stack MUST use the latest stable version of SvelteKit available when development begins.
+- **FR-021**: The user interface MUST use the following project color palette consistently:
+  - Pure white: `#FFFFFF` for the pure-white role
+  - Primary: `#1F2833`
+  - Secondary: `#0B0C10`
+  - Tertiary: `#66FCF1`
+  - Accent: `#C5C6C7`
+  - Headings: `#66FCF1`
+  - Body text: `#C5C6C7`
+  - Interactive hover state: `#45A29E`
+- **FR-022**: The system MUST provide two distinct runtimes: a public-facing content website and a protected survey-taking and administration platform.
+- **FR-022a**: The public-facing runtime MUST provide mostly static survey information and published results without requiring a participant account.
+- **FR-023**: Survey participation and all administration features MUST run through the protected survey-taking runtime.
+- **FR-024**: The protected runtime MUST authenticate users through OAuth2-compatible social login providers.
+- **FR-025**: The system MUST assign and enforce roles, including participant and administrator roles, for every protected account and route.
+- **FR-026**: Administrators MUST be able to view and manage basic user accounts and role assignments from the admin panel.
+- **FR-027**: Administrators MUST be able to create, edit, validate, reorder, activate, and retire survey questions through a configuration engine.
+- **FR-028**: Administrators MUST be able to view aggregated results and download authorized result exports from the admin panel.
+- **FR-029**: User administration, question configuration, and result storage and export metadata MUST be backed by MongoDB.
+- **FR-030**: A participant MUST NOT access administration routes or data unless authorization confirms an administrator role.
+- **FR-031**: The question engine MUST support directions, scale, multiselect, single select, essay, and short text question types.
+- **FR-032**: Directions MUST display localized informational text without collecting a participant response.
+- **FR-033**: Scale questions MUST support configurable minimum and maximum values and optional labels for each value.
+- **FR-034**: Scale questions MUST support random participant assignment to forward or backward scale direction so labels remain consistently ordered for that participant.
+- **FR-035**: Multiselect questions MUST support display randomization, anchored bottom options, exclusive options, and open-text detail associated with a selected option.
+- **FR-036**: Single-select questions MUST support display randomization and anchored bottom options.
+- **FR-037**: Essay questions MUST provide a large text response area.
+- **FR-038**: Short-text questions MUST provide a small text response area with configurable numeric-only, character-limit, format, and submission-format validation.
+- **FR-039**: The system MUST assign every participant a random participant ID and every survey item and response option a persistent item ID or option ID.
+- **FR-040**: Administrators MUST be able to mark survey items required.
+- **FR-041**: Administrators MUST be able to move questions before or after another selected question.
+- **FR-042**: The question engine MUST support display rules and skip rules based on configured prior-answer conditions.
+- **FR-043**: Administrators MUST be able to edit question text, question type, and response options after creation and add or delete response options.
+- **FR-044**: Administrators MUST be able to delete questions or response options while preserving the meaning and integrity of existing submissions.
+- **FR-045**: Administrators MUST be able to bulk upload survey questions and options through CSV files.
+- **FR-046**: Administrators MUST be able to export all survey answers, including complete response detail, in an authorized export format.
+- **FR-047**: Administrators MUST be able to lock the answer database against answer-affecting configuration changes after collection begins or at a configured lock point.
+- **FR-048**: The system MUST support localized survey text, instructions, question content, response options, results, marketing material, newsletters, and branding labels.
+- **FR-049**: Public and survey-facing material MUST meet ADA and the strictest applicable worldwide accessibility guidelines.
+- **FR-050**: The question engine MUST support piping selected options or answer values into subsequent question text or subsequent response sets.
+- **FR-051**: Administrators MUST be able to download complete survey data as an Excel document.
+- **FR-052**: The public content website MUST display a sponsor section immediately below the hero image.
+- **FR-053**: The sponsor section MUST support approved sponsor names, localized text or descriptions, and accessible logo assets.
+- **FR-054**: Each sponsor entry MUST support an optional configured destination link and MUST preserve an accessible text name when the entry is graphic-only.
+- **FR-055**: Sponsor content MUST use the project's color palette and meet the same accessibility requirements as all public-facing and survey-facing material.
+- **FR-056**: Each supported language MUST be defined in a single self-contained locale file containing all user-facing text for that language.
+- **FR-057**: Website code MUST reference stable localization keys rather than embedding translated strings in individual components or pages.
+- **FR-058**: Adding or updating a language MUST require changes only to that language's locale file and approved locale configuration, not duplicated changes across page components.
+- **FR-059**: The system MUST provide a visible locale selector in applicable public and protected experiences.
+- **FR-060**: The system MUST preserve the selected locale for navigation and participant sessions, where applicable.
+- **FR-061**: Locale files MUST use the same key structure and MUST be automatically validated for missing, duplicate, or unused keys.
+- **FR-062**: Missing translated content MUST use an explicitly configured fallback locale and MUST be identified by a localization validation report.
+- **FR-063**: The system MUST support locale-specific formatting for dates, numbers, and text direction, including right-to-left languages.
+- **FR-064**: Localized output MUST include accessibility text, labels, validation messages, navigation, forms, survey content, results, marketing content, newsletters, and sponsor content.
+
+### Key Entities *(include if feature involves data)*
+
+- **Survey**: The published questionnaire, including title, background, instructions, participation period, status, and privacy notice.
+- **Question**: A survey item with a unique item ID, localized text, type, validation, required state, display position, display or skip rules, and publication state.
+- **Response Option**: A localized selectable answer with a unique option ID, display position, anchoring behavior, exclusivity, open-text behavior, and optional piped use.
+- **Participant Session**: A participant's in-progress interaction with a survey, including temporary responses and recovery state.
+- **Submission**: A participant's final set of responses, submission time, and deduplication or revision state.
+- **Published Result**: An aggregated, reviewable representation of submissions, including context, collection period, and privacy safeguards.
+- **Account**: A registered participant's persistent identity, including social provider identity, role assignments, account state, and participation settings.
+- **Role**: An authorization classification assigned to an account, including participant and administrator permissions.
+- **Social Identity**: The provider-issued OAuth2 identity information used to authenticate and link an account.
+- **Question Configuration**: A versioned MongoDB record controlling question text, response type, validation, applicability, display order, and publication state.
+- **Result Export**: An authorized generated or downloadable result artifact, including format, filters, export time, administrator identity, and privacy scope.
+- **Participant Randomization**: The assigned random participant ID and stable scale-direction or option-order assignments used throughout an active participant session.
+- **Survey Rule**: A display, skip, or piping condition referencing prior questions and selected response options.
+- **Localization**: A locale-specific version of survey text, results, marketing material, newsletters, and branding content.
+- **Answer Lock**: A configured immutable collection state that prevents answer-affecting survey configuration changes.
+- **Sponsor**: A public survey sponsor record containing localized name, approved logo or text branding, optional destination link, display order, and active state.
+- **Locale File**: A single self-contained language resource containing the complete key-value translation set for one supported language and its locale formatting metadata.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: At least 90% of participants can complete and submit the active survey on their first attempt without operator assistance.
+- **SC-002**: Participants can find survey purpose, background, and privacy information within two navigational actions.
+- **SC-003**: 95% of valid submissions are acknowledged successfully and recorded exactly once.
+- **SC-004**: In-progress responses remain recoverable for at least 24 hours in a participant's available session.
+- **SC-005**: Published results are available to visitors within three navigational actions and include collection context and limitations.
+- **SC-006**: 90% of tested participants understand the meaning of a published result without requiring technical assistance.
+- **SC-007**: No participant-level response is exposed through public results, and all insufficient or sensitive result groups remain withheld.
+- **SC-008**: Core survey and results journeys pass accessibility review for keyboard use, screen-reader navigation, and mobile viewport use.
+- **SC-009**: Account registration, sign-in, and recovery processes are completed successfully by 90% of participants who attempt them.
+- **SC-010**: No duplicate accounts are created for registered participants, and all account-related errors are handled gracefully.
+- **SC-011**: Public visitors can reach survey background and published results without authentication in at least 95% of tested sessions.
+- **SC-012**: OAuth2 sign-in success and denial scenarios complete without exposing protected account or administration data.
+- **SC-013**: 100% of participant attempts to access administrator-only routes are denied unless the account has an active administrator role.
+- **SC-014**: Administrators can complete user role updates, question publication, and authorized result exports through MongoDB-backed workflows in a single session.
+- **SC-015**: An administrator can configure every supported question type, including randomization and validation, in a single survey draft and publish it without source-code changes.
+- **SC-016**: 100% of active participants receive a stable random scale direction or response ordering for the duration of their survey session.
+- **SC-017**: Display, skip, and piping rules produce the expected question flow in at least 99% of tested branch combinations.
+- **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, and all submitted response detail.
+- **SC-019**: Published localized survey and results content passes the applicable ADA and strictest selected worldwide accessibility review for each supported locale.
+- **SC-020**: Answer-affecting configuration changes are blocked 100% of the time while the answer database is locked.
+- **SC-021**: In at least 95% of tested public desktop and mobile sessions, the sponsor section appears immediately below the hero and every active sponsor entry has readable text or an accessible image alternative.
+- **SC-022**: Sponsor entries are accessible and readable, with 100% compliance to the configured display order and active state.
+- **SC-023**: Sponsor logos and text branding are displayed correctly, and destination links, when available, open as configured.
+- **SC-024**: Adding a supported language requires only one locale file and locale registration, with no component-level duplicate translation text.
+- **SC-025**: 100% of locale keys used by the public and protected experiences exist in the reference locale and are reported for any missing fallback in a language file.
+- **SC-026**: At least 95% of participants can select, see, and retain a supported language across the survey flow on the first attempt.
+- **SC-027**: Right-to-left locales render correctly across navigation, forms, survey questions, results, and sponsor content without overlapping or inaccessible controls.
+
+## Assumptions
+
+- Survey participation does not require account registration unless the future survey explicitly states otherwise.
+- The platform is initially public-facing and serves one active survey at a time.
+- Survey questions, answer choices, publication schedules, and result definitions are approved external survey content rather than specified by this request.
+- Participants need only be identified by a submission's deduplication state, not by a public profile, unless a future requirement changes that scope.
+- Individual submissions are retained and processed privately in accordance with the survey privacy notice.
+- In-progress response recovery depends on browser or participant-session continuity and does not override privacy or consent requirements.
+- Survey participation is available to guests when an active survey permits it; registration provides persistent account access and is required only for account-specific or revision workflows.
+- Accounts are stored in a MongoDB repository, and account credentials are protected from public display or unauthorized access.
+- The implementation stack MUST use the latest stable version of SvelteKit available when development begins.
+- The interface visual palette is fixed by the project values: primary `#1F2833`, secondary `#0B0C10`, tertiary `#66FCF1`, accent `#C5C6C7`, pure white `#FFFFFF`, heading `#66FCF1`, text `#C5C6C7`, and hover `#45A29E`.
+- The public content website is designed for unauthenticated informational browsing and does not expose protected survey or admin operations.
+- OAuth2 social providers supply authentication, while MongoDB stores linked account and role state for authorization decisions.
+- Administrators and participants share the protected runtime but receive different route and data permissions.
+- Question text, option labels, survey rules, locale content, and answer exports remain administrator-configurable within the protected runtime.
+- Randomized scale directions and response option orders are assigned consistently to a participant rather than changing on every page refresh.
+- CSV bulk import validates and reports invalid question or option records without partially corrupting the active survey configuration.
+
+- Sponsor names, descriptions, logos, links, display order, and active state are administrator-configurable approved content.
+
+- Each language is maintained in one locale file, while dynamic survey and sponsor translations are stored in MongoDB using stable localization keys or locale-specific fields.
+- A reference locale and a fallback locale are designated before new language files are enabled.
+- Locale files contain approved translations and formatting metadata; untranslated content is not published silently.
