@@ -1,0 +1,693 @@
+<script lang="ts">
+	import Papa from 'papaparse';
+	import { onMount } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import {
+		Archive,
+		ArrowDown,
+		ArrowUp,
+		BookOpenCheck,
+		ChartColumn,
+		Check,
+		Download,
+		Eye,
+		GitBranch,
+		LayoutDashboard,
+		ListChecks,
+		LockKeyhole,
+		LockKeyholeOpen,
+		Plus,
+		RotateCcw,
+		Search,
+		ShieldCheck,
+		TriangleAlert,
+		Upload,
+		Users,
+		X
+	} from '@lucide/svelte';
+	import { adminUi as t, surveyQuestions } from '../../lib/locales/en';
+	import { assignCentralAnswer, moveQuestion, updateQuestion, validateQuestion } from '../../lib/admin/admin-model';
+	import { adminStorageKey } from '../../lib/survey/publication';
+	import type { QuestionType, SurveyOption, SurveyQuestion } from '../../lib/survey/model';
+
+	type View = 'overview' | 'users' | 'questions' | 'answers' | 'results';
+	type QuestionStatus = 'draft' | 'published' | 'retired';
+	type AdminQuestion = SurveyQuestion & { status: QuestionStatus };
+	type AdminUser = { id: string; name: string; email: string; role: 'participant' | 'admin'; active: boolean };
+	type CentralAnswer = { id: string; text: string; active: boolean; usedBy: string[] };
+	type AdminState = {
+		questions: AdminQuestion[];
+		users: AdminUser[];
+		answers: CentralAnswer[];
+		locked: boolean;
+		surveyPublished: boolean;
+		expectedLaunchDate: string;
+		publishedQuestions: AdminQuestion[];
+	};
+	type ImportRow = { id?: string; category?: string; type?: string; prompt?: string; required?: string; options?: string };
+
+	const questionTypes: QuestionType[] = ['directions', 'scale', 'multi', 'single', 'essay', 'shortText', 'numeric', 'familiarity'];
+	const navItems: { id: View; label: string }[] = [
+		{ id: 'overview', label: t.navOverview },
+		{ id: 'users', label: t.navUsers },
+		{ id: 'questions', label: t.navQuestions },
+		{ id: 'answers', label: t.navAnswers },
+		{ id: 'results', label: t.navResults }
+	];
+	const demoUsers: AdminUser[] = [
+		{ id: 'demo-admin', name: 'Demo Administrator', email: 'admin@example.invalid', role: 'admin', active: true },
+		{ id: 'demo-participant-01', name: 'Participant One', email: 'participant01@example.invalid', role: 'participant', active: true },
+		{ id: 'demo-participant-02', name: 'Participant Two', email: 'participant02@example.invalid', role: 'participant', active: false }
+	];
+
+	function attachAnswerReferences(options?: SurveyOption[]): SurveyOption[] | undefined {
+		return options?.map((option) => ({
+			...option,
+			answerId: option.answerId ?? `answer-${option.id}`,
+			subOptions: attachAnswerReferences(option.subOptions)
+		}));
+	}
+
+	function collectAnswerIds(options: SurveyOption[] = []): string[] {
+		return options.flatMap((option) => [option.answerId, ...collectAnswerIds(option.subOptions)]).filter((id): id is string => Boolean(id));
+	}
+
+	function makeCentralAnswers(questions: SurveyQuestion[]): CentralAnswer[] {
+		const answers = new SvelteMap<string, CentralAnswer>();
+		for (const question of questions) {
+			for (const option of question.options ?? []) {
+				for (const item of [option, ...(option.subOptions ?? [])]) {
+					const id = `answer-${item.id}`;
+					const existing = answers.get(id);
+					if (existing) existing.usedBy = [...new Set([...existing.usedBy, question.id])];
+					else answers.set(id, { id, text: item.label, active: true, usedBy: [question.id] });
+				}
+			}
+		}
+		return [...answers.values()];
+	}
+
+	function createInitialState(): AdminState {
+		return {
+			questions: surveyQuestions.map((question) => ({ ...question, options: attachAnswerReferences(question.options), status: 'published' })),
+			users: demoUsers.map((user) => ({ ...user })),
+			answers: makeCentralAnswers(surveyQuestions),
+			locked: false,
+			surveyPublished: false,
+			expectedLaunchDate: '',
+			publishedQuestions: []
+		};
+	}
+
+	let adminState = $state<AdminState>(createInitialState());
+	let activeView = $state<View>('overview');
+	let questionMode = $state<'list' | 'flow'>('list');
+	let questionSearch = $state('');
+	let userSearch = $state('');
+	let answerSearch = $state('');
+	let selectedQuestionId = $state('');
+	let draft = $state<AdminQuestion | null>(null);
+	let newAnswerText = $state('');
+	let feedback = $state('');
+	let importReport = $state('');
+	let localChanges = $state(false);
+
+	const sectionTitle = $derived({
+		overview: t.overviewTitle,
+		users: t.usersTitle,
+		questions: t.questionsTitle,
+		answers: t.answersTitle,
+		results: t.resultsTitle
+	}[activeView]);
+	const sectionDescription = $derived({
+		overview: t.overviewDescription,
+		users: t.usersDescription,
+		questions: t.questionsDescription,
+		answers: t.answersDescription,
+		results: t.resultsDescription
+	}[activeView]);
+	const activeQuestions = $derived(adminState.questions.filter((question) => question.status !== 'retired'));
+	const draftCount = $derived(adminState.questions.filter((question) => question.status === 'draft').length);
+	const filteredQuestions = $derived(adminState.questions.filter((question) => {
+		const query = questionSearch.trim().toLowerCase();
+		return !query || `${question.id} ${question.prompt} ${question.category} ${question.type}`.toLowerCase().includes(query);
+	}));
+	const filteredUsers = $derived(adminState.users.filter((user) =>
+		`${user.name} ${user.email}`.toLowerCase().includes(userSearch.trim().toLowerCase())
+	));
+	const filteredAnswers = $derived(adminState.answers.filter((answer) =>
+		`${answer.text} ${answer.id}`.toLowerCase().includes(answerSearch.trim().toLowerCase())
+	));
+	const selectedQuestion = $derived(adminState.questions.find((question) => question.id === selectedQuestionId));
+
+	onMount(() => {
+		try {
+				const stored = localStorage.getItem(adminStorageKey);
+			if (stored) {
+					const saved = JSON.parse(stored) as Partial<AdminState>;
+					adminState = {
+						...createInitialState(),
+						...saved,
+						surveyPublished: saved.surveyPublished === true,
+						expectedLaunchDate: saved.expectedLaunchDate ?? '',
+						publishedQuestions: saved.publishedQuestions ?? []
+					};
+				localChanges = true;
+			}
+		} catch {
+			feedback = t.importFailure;
+		}
+	});
+
+	function persist() {
+		try {
+			localStorage.setItem(adminStorageKey, JSON.stringify(adminState));
+			localChanges = true;
+			feedback = t.savedLocally;
+		} catch {
+			feedback = t.importFailure;
+		}
+	}
+
+	function navigate(view: View) {
+		activeView = view;
+		feedback = '';
+		importReport = '';
+	}
+
+	function typeLabel(type: QuestionType): string {
+		const labels: Record<QuestionType, string> = {
+			directions: t.typeDirections,
+			scale: t.typeScale,
+			multi: t.typeMulti,
+			single: t.typeSingle,
+			essay: t.typeEssay,
+			shortText: t.typeShortText,
+			numeric: t.typeNumeric,
+			familiarity: t.typeFamiliarity
+		};
+		return labels[type];
+	}
+
+	function statusLabel(status: QuestionStatus): string {
+		return status === 'published' ? t.questionPublished : status === 'retired' ? t.questionRetired : t.questionDraft;
+	}
+
+	function chooseQuestion(question: AdminQuestion) {
+		selectedQuestionId = question.id;
+		draft = JSON.parse(JSON.stringify(question)) as AdminQuestion;
+		feedback = '';
+	}
+
+	function createQuestion() {
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		const nextPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
+		const question: AdminQuestion = {
+			id: `item-${crypto.randomUUID().slice(0, 8)}`,
+			category: 'New section',
+			type: 'shortText',
+			prompt: '',
+			required: false,
+			page: nextPage,
+			status: 'draft'
+		};
+		adminState.questions = [...adminState.questions, question];
+		chooseQuestion(question);
+		activeView = 'questions';
+		persist();
+	}
+
+	function saveQuestionDraft() {
+		if (!draft) return;
+		const result = updateQuestion(draft, {}, adminState.locked);
+		if (result.error) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		const updated: AdminQuestion = { ...result.question, status: 'draft' };
+		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
+		const assignedAnswerIds = new Set(collectAnswerIds(updated.options));
+		adminState.answers = adminState.answers.map((answer) => {
+			const withoutQuestion = answer.usedBy.filter((questionId) => questionId !== updated.id);
+			return { ...answer, usedBy: assignedAnswerIds.has(answer.id) ? [...withoutQuestion, updated.id] : withoutQuestion };
+		});
+		draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
+		feedback = t.questionSaved;
+		persist();
+	}
+
+	function changeDraftType(type: QuestionType) {
+		if (!draft) return;
+		draft.type = type;
+	}
+
+	function addOption() {
+		if (!draft) return;
+		const options = draft.options ?? [];
+		draft.options = [...options, { id: `option-${crypto.randomUUID().slice(0, 8)}`, label: 'New option' }];
+	}
+
+	function updateOption(index: number, patch: Partial<SurveyOption>) {
+		if (!draft?.options) return;
+		draft.options = draft.options.map((option, optionIndex) => optionIndex === index ? { ...option, ...patch, id: option.id } : option);
+	}
+
+	function chooseCentralAnswer(index: number, answerId: string) {
+		if (!draft?.options) return;
+		const option = draft.options[index];
+		if (!option) return;
+		if (!answerId) {
+			draft = { ...draft, options: draft.options.map((item, itemIndex) => itemIndex === index ? { ...item, answerId: undefined } : item) };
+			return;
+		}
+		const matching = adminState.answers.find((answer) => answer.active && answer.text.trim().toLowerCase() === option.label.trim().toLowerCase());
+		let answer = answerId === '__create__' ? matching : adminState.answers.find((item) => item.id === answerId);
+		if (answerId === '__create__' && !answer) {
+			answer = { id: `answer-${crypto.randomUUID().slice(0, 8)}`, text: option.label.trim(), active: true, usedBy: [] };
+			adminState.answers = [...adminState.answers, answer];
+		}
+		if (!answer) return;
+		draft = assignCentralAnswer(draft, option.id, answer.id, answer.text) as AdminQuestion;
+	}
+
+	function removeOption(index: number) {
+		if (!draft?.options) return;
+		draft.options = draft.options.filter((_, optionIndex) => optionIndex !== index);
+	}
+
+	function setDisplayRule(value: string) {
+		if (!draft) return;
+		if (!value) {
+			draft.showWhen = undefined;
+			return;
+		}
+		const [questionId, optionId] = value.split('|');
+		draft.showWhen = { questionId, optionId };
+	}
+
+	function move(questionId: string, direction: -1 | 1) {
+		const result = moveQuestion(adminState.questions, questionId, direction, adminState.locked);
+		if (result.error === 'locked') {
+			feedback = t.lockedMessage;
+			return;
+		}
+		if (result.error === 'branch-order') {
+			feedback = t.branchConflict;
+			return;
+		}
+		adminState.questions = result.questions as AdminQuestion[];
+		persist();
+	}
+
+	function setQuestionStatus(questionId: string, status: QuestionStatus) {
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		adminState.questions = adminState.questions.map((question) => question.id === questionId ? { ...question, status } : question);
+		if (selectedQuestionId === questionId) {
+			const updated = adminState.questions.find((question) => question.id === questionId);
+			if (updated) draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
+		}
+		persist();
+	}
+
+	function validateAll() {
+		const issues = activeQuestions.flatMap((question) => validateQuestion(question).map((issue) => `${question.id}: ${issue}`));
+		feedback = issues.length ? `${t.validationFailed} ${issues.join(' · ')}` : t.validationPassed;
+		return issues.length === 0;
+	}
+
+	function publishDraft() {
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		if (!validateAll()) return;
+		adminState.questions = adminState.questions.map((question) => question.status === 'retired' ? question : { ...question, status: 'published' });
+		if (draft) draft = { ...draft, status: 'published' };
+		persist();
+		feedback = t.questionPublished;
+	}
+
+	function publishSurvey() {
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		if (draft) {
+			const issues = validateQuestion(draft);
+			if (issues.length) {
+				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+				return;
+			}
+			saveQuestionDraft();
+		}
+		if (!validateAll()) return;
+		adminState.questions = adminState.questions.map((question) => question.status === 'retired' ? question : { ...question, status: 'published' });
+		adminState.publishedQuestions = adminState.questions
+			.filter((question) => question.status !== 'retired')
+			.map((question) => ({ ...question }));
+		adminState.surveyPublished = true;
+		if (draft) draft = { ...draft, status: 'published' };
+		persist();
+		feedback = t.surveyPublished;
+	}
+
+	function previewSurvey() {
+		if (!validateAll()) return;
+		if (draft) {
+			const issues = validateQuestion(draft);
+			if (issues.length) {
+				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+				return;
+			}
+			saveQuestionDraft();
+		}
+		persist();
+		window.location.assign('/survey?preview=1');
+	}
+
+	function saveLaunchDate() {
+		persist();
+	}
+
+	async function importCsv(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		const parsed = Papa.parse<ImportRow>(await file.text(), { header: true, skipEmptyLines: 'greedy', transformHeader: (header) => header.trim().toLowerCase() });
+		const issues: string[] = parsed.errors.map((error) => `row ${(error.row ?? 0) + 1}: ${error.message}`);
+		const existingIds = new Set(adminState.questions.map((question) => question.id));
+		const staged: AdminQuestion[] = [];
+		const lastPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
+		for (const [index, row] of parsed.data.entries()) {
+			const id = row.id?.trim() ?? '';
+			const type = row.type?.trim() as QuestionType;
+			if (!id) issues.push(`row ${index + 2}: missing id`);
+			if (existingIds.has(id) || staged.some((question) => question.id === id)) issues.push(`row ${index + 2}: duplicate id ${id}`);
+			if (!questionTypes.includes(type)) issues.push(`row ${index + 2}: ${t.unsupportedType} ${row.type ?? ''}`);
+			const options = (row.options ?? '').split('|').map((label, optionIndex) => ({ id: `import-${id}-${optionIndex + 1}`, label: label.trim() })).filter((option) => option.label);
+			const question: AdminQuestion = {
+				id,
+				category: row.category?.trim() || 'Imported',
+				type: questionTypes.includes(type) ? type : 'shortText',
+				prompt: row.prompt?.trim() ?? '',
+				required: row.required?.trim().toLowerCase() === 'true',
+				options,
+				page: lastPage,
+				status: 'draft'
+			};
+			issues.push(...validateQuestion(question).map((issue) => `row ${index + 2}: ${issue}`));
+			staged.push(question);
+		}
+		if (issues.length || staged.length === 0) {
+			importReport = `${t.importFailure} ${issues.join(' · ') || t.importRows + ': 0'}`;
+			return;
+		}
+		adminState.questions = [...adminState.questions, ...staged];
+		persist();
+		importReport = `${t.importSuccess} ${t.importRows}: ${staged.length}`;
+	}
+
+	function toggleLock() {
+		adminState.locked = !adminState.locked;
+		persist();
+		if (adminState.locked) draft = null;
+	}
+
+	function updateUserRole(userId: string, role: 'participant' | 'admin') {
+		adminState.users = adminState.users.map((user) => user.id === userId ? { ...user, role } : user);
+		persist();
+	}
+
+	function toggleUser(userId: string) {
+		adminState.users = adminState.users.map((user) => user.id === userId ? { ...user, active: !user.active } : user);
+		persist();
+	}
+
+	function updateCentralAnswer(answerId: string, text: string) {
+		adminState.answers = adminState.answers.map((answer) => answer.id === answerId ? { ...answer, text } : answer);
+		function updateLabels(options?: SurveyOption[]): SurveyOption[] | undefined {
+			return options?.map((option) => ({
+				...option,
+				label: option.answerId === answerId ? text : option.label,
+				subOptions: updateLabels(option.subOptions)
+			}));
+		}
+		adminState.questions = adminState.questions.map((question) => ({ ...question, options: updateLabels(question.options) }));
+		if (draft) draft = { ...draft, options: updateLabels(draft.options) };
+		persist();
+	}
+
+	function toggleCentralAnswer(answerId: string) {
+		adminState.answers = adminState.answers.map((answer) => answer.id === answerId ? { ...answer, active: !answer.active } : answer);
+		persist();
+	}
+
+	function addCentralAnswer() {
+		const text = newAnswerText.trim();
+		if (!text) return;
+		adminState.answers = [...adminState.answers, { id: `answer-${crypto.randomUUID().slice(0, 8)}`, text, active: true, usedBy: [] }];
+		newAnswerText = '';
+		persist();
+	}
+
+	function answerUsage(answerId: string): string {
+		const record = adminState.answers.find((answer) => answer.id === answerId);
+		if (!record?.usedBy.length) return '—';
+		return record.usedBy.map((id) => adminState.questions.find((question) => question.id === id)?.prompt ?? id).join(', ');
+	}
+
+	function resetDemo() {
+		if (!window.confirm(t.resetConfirm)) return;
+		localStorage.removeItem(adminStorageKey);
+		adminState = createInitialState();
+		selectedQuestionId = '';
+		draft = null;
+		feedback = '';
+		importReport = '';
+		localChanges = false;
+	}
+</script>
+
+<svelte:head>
+	<title>{t.pageTitle} — {t.productName}</title>
+	<meta name="description" content="Local administration prototype for question configuration, demo users, reusable answers, and survey results." />
+</svelte:head>
+
+<div class="admin-preview-notice" role="note">
+	<TriangleAlert size={16} aria-hidden="true" />
+	<p>{t.previewNotice}</p>
+	<span>{t.previewLabel}</span>
+</div>
+
+<div class="admin-workspace">
+	<aside class="admin-sidebar" aria-label={t.workspaceLabel}>
+		<a class="admin-brand" href="/">
+			<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+			<span>STATE OF<br /><strong>SOFTWARE ARCHITECTURE</strong></span>
+		</a>
+		<p class="sidebar-label">{t.workspaceLabel}</p>
+		<nav class="admin-nav" aria-label="Admin navigation">
+			{#each navItems as item (item.id)}
+				<button class={{ active: activeView === item.id }} type="button" aria-current={activeView === item.id ? 'page' : undefined} onclick={() => navigate(item.id)}>
+					{#if item.id === 'overview'}<LayoutDashboard size={17} aria-hidden="true" />
+					{:else if item.id === 'users'}<Users size={17} aria-hidden="true" />
+				{:else if item.id === 'questions'}<ListChecks size={17} aria-hidden="true" />
+				{:else if item.id === 'answers'}<BookOpenCheck size={17} aria-hidden="true" />
+				{:else}<ChartColumn size={17} aria-hidden="true" />{/if}
+					<span>{item.label}</span>
+				</button>
+			{/each}
+		</nav>
+		<div class="sidebar-bottom">
+			<div class="admin-identity"><span class="identity-mark"><ShieldCheck size={16} aria-hidden="true" /></span><span><strong>Demo Administrator</strong><small>Local preview account</small></span></div>
+			<button class="reset-button" type="button" onclick={resetDemo}><RotateCcw size={15} aria-hidden="true" />{t.resetDemo}</button>
+			<a class="return-link" href="/">← Public website</a>
+		</div>
+	</aside>
+
+	<div class="admin-main">
+		<header class="admin-topbar">
+			<div class="breadcrumb"><span>{t.workspaceLabel}</span><span aria-hidden="true">/</span><strong>{sectionTitle}</strong></div>
+			<div class="topbar-actions">
+				<span class="save-state">{localChanges ? t.savedLocally : t.previewLabel}</span>
+				<button class={['lock-toggle', { locked: adminState.locked }]} type="button" aria-pressed={adminState.locked} onclick={toggleLock} title={adminState.locked ? t.locked : t.unlocked}>
+					{#if adminState.locked}<LockKeyhole size={15} aria-hidden="true" />{:else}<LockKeyholeOpen size={15} aria-hidden="true" />{/if}
+					<span>{adminState.locked ? t.locked : t.unlocked}</span>
+				</button>
+			</div>
+		</header>
+
+		<section class="admin-content">
+			<div class="page-heading">
+				<div><p class="eyebrow">{t.workspaceLabel}</p><h1>{sectionTitle}</h1><p>{sectionDescription}</p></div>
+				{#if activeView === 'questions'}<button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button>{/if}
+			</div>
+
+			{#if adminState.locked}
+				<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockWarning}</span></div>
+			{/if}
+			{#if feedback}<div class="feedback-banner" role="status"><Check size={16} aria-hidden="true" /><span>{feedback}</span></div>{/if}
+
+			{#if activeView === 'overview'}
+				<section class="metric-grid" aria-label={t.overviewTitle}>
+					<article class="metric-panel"><span class="metric-icon"><ChartColumn size={18} aria-hidden="true" /></span><p>{t.responsesMetric}</p><strong>0</strong><small>{t.noResponseData}</small></article>
+					<article class="metric-panel"><span class="metric-icon"><ListChecks size={18} aria-hidden="true" /></span><p>{t.questionMetric}</p><strong>{activeQuestions.length}</strong><small>{draftCount} {t.questionDraft.toLowerCase()}</small></article>
+					<article class="metric-panel"><span class="metric-icon"><Users size={18} aria-hidden="true" /></span><p>{t.accountMetric}</p><strong>{adminState.users.length}</strong><small>{t.demoAccounts}</small></article>
+					<article class="metric-panel"><span class="metric-icon"><LockKeyholeOpen size={18} aria-hidden="true" /></span><p>{t.answerLock}</p><strong class="metric-word">{adminState.locked ? t.locked : t.unlocked}</strong><small>{t.collectionState}</small></article>
+				</section>
+				<section class="panel survey-publication-panel" aria-labelledby="survey-publication-title">
+					<div class="panel-heading"><div><p class="eyebrow">{t.surveyLifecycle}</p><h2 id="survey-publication-title">{t.surveyPublicationTitle}</h2></div><span class={['status-pill', { warning: !adminState.surveyPublished }]}><i></i>{adminState.surveyPublished ? t.surveyPublished : t.surveyUnpublished}</span></div>
+					<p>{t.surveyPublicationDescription}</p>
+					<div class="survey-publication-controls">
+						<label for="expected-launch-date">{t.expectedLaunchDate}</label>
+						<input id="expected-launch-date" type="date" bind:value={adminState.expectedLaunchDate} onchange={saveLaunchDate} />
+						<div class="survey-publication-actions"><button class="action-button secondary-action" type="button" onclick={previewSurvey}><Eye size={15} aria-hidden="true" />{t.previewSurvey}</button><button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={publishSurvey}><ShieldCheck size={15} aria-hidden="true" />{adminState.surveyPublished ? t.publishSurveyUpdates : t.publishSurvey}</button></div>
+					</div>
+				</section>
+				<div class="overview-columns">
+					<section class="panel connection-panel"><div class="panel-heading"><div><p class="eyebrow">Infrastructure</p><h2>{t.connectionTitle}</h2></div><span class="status-pill warning"><i></i>{t.connectionStatus}</span></div><p>{t.connectionDetails}</p><div class="connection-items"><span><i></i>OAuth2 provider</span><span><i></i>MongoDB repository</span></div></section>
+					<section class="panel quick-panel"><div class="panel-heading"><div><p class="eyebrow">Shortcuts</p><h2>{t.quickActions}</h2></div></div><button type="button" onclick={() => navigate('questions')}><ListChecks size={16} aria-hidden="true" />{t.openQuestions}<span>→</span></button><button type="button" onclick={() => navigate('users')}><Users size={16} aria-hidden="true" />{t.openUsers}<span>→</span></button><button type="button" onclick={() => navigate('results')}><ChartColumn size={16} aria-hidden="true" />{t.openResults}<span>→</span></button></section>
+				</div>
+				<section class="panel activity-panel"><div class="panel-heading"><div><p class="eyebrow">Audit preview</p><h2>{t.activityTitle}</h2></div></div><div class="empty-state compact-empty"><span class="empty-mark">—</span><p>{t.noActivity}</p></div></section>
+
+			{:else if activeView === 'users'}
+				<section class="panel data-panel">
+					<div class="table-toolbar"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="user-search">{t.searchUsers}</label><input id="user-search" type="search" placeholder={t.searchUsers} bind:value={userSearch} /></div><span class="record-count">{filteredUsers.length} / {adminState.users.length}</span></div>
+					<p class="table-note"><ShieldCheck size={15} aria-hidden="true" />{t.demoAccounts}</p>
+					<div class="table-scroll"><table><thead><tr><th>{t.userName}</th><th>{t.userRole}</th><th>{t.userState}</th><th>Account ID</th></tr></thead><tbody>
+						{#each filteredUsers as user (user.id)}
+							<tr><td><div class="user-cell"><span class="avatar">{user.name.split(' ').map((part) => part[0]).join('').slice(0, 2)}</span><span><strong>{user.name}</strong><small>{user.email}</small></span></div></td><td><label class="sr-only" for={`role-${user.id}`}>{t.userRole}: {user.name}</label><select class="table-select" id={`role-${user.id}`} value={user.role} onchange={(event) => updateUserRole(user.id, event.currentTarget.value as 'participant' | 'admin')}><option value="participant">{t.roleParticipant}</option><option value="admin">{t.roleAdmin}</option></select></td><td><button class={['access-toggle', { 'disabled-state': !user.active }]} type="button" aria-pressed={user.active} onclick={() => toggleUser(user.id)}><i></i>{user.active ? t.userStatusActive : t.userStatusDisabled}</button></td><td><code>{user.id}</code></td></tr>
+						{:else}<tr><td colspan="4"><div class="empty-state"><p>{t.usersSearchEmpty}</p></div></td></tr>{/each}
+					</tbody></table></div>
+				</section>
+
+			{:else if activeView === 'questions'}
+				{#if adminState.locked}<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockedMessage}</span></div>{/if}
+				<div class="question-toolbar">
+					<div class="segmented" aria-label="Question view"><button class={{ active: questionMode === 'list' }} type="button" aria-pressed={questionMode === 'list'} onclick={() => questionMode = 'list'}><ListChecks size={15} aria-hidden="true" />{t.questionList}</button><button class={{ active: questionMode === 'flow' }} type="button" aria-pressed={questionMode === 'flow'} onclick={() => questionMode = 'flow'}><GitBranch size={15} aria-hidden="true" />{t.questionFlow}</button></div>
+					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={adminState.locked} /></label><button class="action-button primary-action small-screen-create" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
+				</div>
+				<p class="import-help">{t.importHelp}</p>
+				{#if importReport}<div class={['import-report', { 'import-error': importReport.startsWith(t.importFailure) }]} role="status"><span>{importReport}</span><button type="button" aria-label="Dismiss import report" onclick={() => importReport = ''}><X size={15} aria-hidden="true" /></button></div>{/if}
+				{#if questionMode === 'list'}
+					<div class="question-admin-layout">
+						<section class="question-list-panel" aria-label={t.questionList}>
+							<div class="list-heading"><span>Order / item</span><span>Type</span><span>Status</span><span class="sr-only">Actions</span></div>
+							{#each filteredQuestions as question (question.id)}
+								<div class={['question-admin-row', { chosen: selectedQuestionId === question.id, 'retired-row': question.status === 'retired' }]}>
+									<button class="question-row-main" type="button" aria-current={selectedQuestionId === question.id ? 'true' : undefined} onclick={() => chooseQuestion(question)}><span class="question-order">{String(adminState.questions.findIndex((item) => item.id === question.id) + 1).padStart(2, '0')}</span><span class="question-row-text"><strong>{question.prompt || 'Untitled question'}</strong><small>{question.id} · {question.category}{question.required ? ` · ${t.required}` : ''}</small></span></button>
+									<span class="type-cell">{typeLabel(question.type)}</span><span class={`question-status ${question.status}`}>{statusLabel(question.status)}</span>
+									<div class="row-actions"><button type="button" title={t.moveUp} aria-label={`${t.moveUp}: ${question.prompt || question.id}`} disabled={adminState.locked || adminState.questions[0]?.id === question.id} onclick={() => move(question.id, -1)}><ArrowUp size={15} aria-hidden="true" /></button><button type="button" title={t.moveDown} aria-label={`${t.moveDown}: ${question.prompt || question.id}`} disabled={adminState.locked || adminState.questions.at(-1)?.id === question.id} onclick={() => move(question.id, 1)}><ArrowDown size={15} aria-hidden="true" /></button></div>
+								</div>
+							{:else}<div class="empty-state"><p>{t.noQuestions}</p></div>{/each}
+						</section>
+						{#if draft}
+							<aside class="question-editor" aria-label={t.editQuestion}>
+								<div class="editor-heading"><div><p class="eyebrow">{t.editQuestion}</p><h2>{draft.id}</h2></div><button class="icon-button" type="button" title={t.closeEditor} aria-label={t.closeEditor} onclick={() => { draft = null; selectedQuestionId = ''; }}><X size={17} aria-hidden="true" /></button></div>
+								{#if adminState.locked}<p class="editor-lock"><LockKeyhole size={14} aria-hidden="true" />{t.lockedMessage}</p>{/if}
+								<label for="draft-prompt">{t.questionText}</label><textarea id="draft-prompt" rows="3" bind:value={draft.prompt} disabled={adminState.locked}></textarea>
+								<div class="editor-two-col"><div><label for="draft-category">{t.questionCategory}</label><input id="draft-category" bind:value={draft.category} disabled={adminState.locked} /></div><div><label for="draft-type">{t.questionType}</label><select id="draft-type" value={draft.type} disabled={adminState.locked} onchange={(event) => changeDraftType(event.currentTarget.value as QuestionType)}>{#each questionTypes as type (type)}<option value={type}>{typeLabel(type)}</option>{/each}</select></div></div>
+								<label for="draft-description">{t.questionDescription}</label><textarea id="draft-description" rows="2" bind:value={draft.description} disabled={adminState.locked}></textarea>
+								<label class="check-setting"><input type="checkbox" bind:checked={draft.required} disabled={adminState.locked} /><span>{t.questionRequired}</span></label>
+								{#if ['single', 'multi', 'familiarity'].includes(draft.type)}
+									<div class="editor-label-row"><span class="field-label">{t.questionOptions}</span><button class="text-action" type="button" disabled={adminState.locked} onclick={addOption}><Plus size={14} aria-hidden="true" />{t.addOption}</button></div>
+									<p class="editor-help">{t.questionOptionsHelp}</p>
+									{#each draft.options ?? [] as option, index (option.id)}
+										<div class="option-editor-row">
+											<input aria-label={`${t.questionOptions} ${index + 1}`} value={option.label} disabled={adminState.locked} oninput={(event) => updateOption(index, { label: event.currentTarget.value, answerId: undefined })} />
+											<label class="sr-only" for={`central-${option.id}`}>{t.reuseAnswer}: {option.label}</label>
+											<select id={`central-${option.id}`} value={option.answerId ?? ''} disabled={adminState.locked} onchange={(event) => chooseCentralAnswer(index, event.currentTarget.value)}>
+												<option value="">{t.customAnswer}</option>
+												<option value="__create__">{t.createCentralAnswer}</option>
+												{#each adminState.answers as centralAnswer (centralAnswer.id)}<option value={centralAnswer.id}>{centralAnswer.text}{centralAnswer.active ? '' : ` · ${t.answerRetired}`}</option>{/each}
+											</select>
+											<code>{option.id}</code>
+											<button class="icon-button danger-action" type="button" title={t.removeOption} aria-label={`${t.removeOption}: ${option.label}`} disabled={adminState.locked} onclick={() => removeOption(index)}><X size={15} aria-hidden="true" /></button>
+										</div>
+									{/each}
+								{/if}
+								{#if draft.type === 'scale' || draft.type === 'numeric'}<div class="editor-two-col"><div><label for="draft-min">{t.questionMin}</label><input id="draft-min" type="number" bind:value={draft.min} disabled={adminState.locked} /></div><div><label for="draft-max">{t.questionMax}</label><input id="draft-max" type="number" bind:value={draft.max} disabled={adminState.locked} /></div></div>{/if}
+								{#if ['shortText', 'essay'].includes(draft.type)}<label for="draft-length">{t.questionMaxLength}</label><input id="draft-length" type="number" min="1" bind:value={draft.maxLength} disabled={adminState.locked} />{/if}
+								<label for="draft-rule">{t.questionRule}</label><select id="draft-rule" value={draft.showWhen ? `${draft.showWhen.questionId}|${draft.showWhen.optionId}` : ''} disabled={adminState.locked} onchange={(event) => setDisplayRule(event.currentTarget.value)}><option value="">{t.noRule}</option>{#each adminState.questions.filter((question) => question.id !== draft?.id && question.options?.length) as root (root.id)}<optgroup label={root.prompt || root.id}>{#each root.options ?? [] as option (option.id)}<option value={`${root.id}|${option.id}`}>{option.label}</option>{/each}</optgroup>{/each}</select>
+								{#if validateQuestion(draft).length}<div class="validation-issues" role="status"><TriangleAlert size={14} aria-hidden="true" />{t.validationFailed} {validateQuestion(draft).join(', ')}</div>{/if}
+								<div class="editor-actions"><button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={saveQuestionDraft}><Check size={15} aria-hidden="true" />{t.questionSaved}</button>{#if draft.status === 'retired'}<button class="text-action" type="button" disabled={adminState.locked} onclick={() => setQuestionStatus(draft!.id, 'draft')}><RotateCcw size={14} aria-hidden="true" />{t.restoreQuestion}</button>{:else}<button class="text-action retire-action" type="button" disabled={adminState.locked} onclick={() => setQuestionStatus(draft!.id, 'retired')}><Archive size={14} aria-hidden="true" />{t.retireQuestion}</button>{/if}</div>
+							</aside>
+						{/if}
+					</div>
+				{:else}
+					<section class="flow-panel" aria-label={t.questionFlow}>
+						<div class="flow-start"><span>01</span><strong>{t.flowStart}</strong></div>
+						{#each adminState.questions as question, index (question.id)}
+							<div class="flow-item">
+								<div class={['flow-connector', { 'branch-connector': Boolean(question.showWhen), 'optional-connector': !question.required }]}><span></span></div>
+								<article class={['flow-node', { 'retired-row': question.status === 'retired' }]}>
+									<div class="flow-node-index">{String(index + 1).padStart(2, '0')}</div><div class="flow-node-copy"><div class="flow-node-meta"><span>{question.category}</span><span>{typeLabel(question.type)}</span>{#if question.showWhen}<span>{t.branchLink}: {question.showWhen.questionId}</span>{/if}{#if !question.required}<span>{t.optionalLink}</span>{/if}</div><h3>{question.prompt || 'Untitled question'}</h3><small>{question.id}</small></div><span class={`question-status ${question.status}`}>{statusLabel(question.status)}</span><div class="row-actions"><button type="button" title={t.moveUp} aria-label={`${t.moveUp}: ${question.prompt || question.id}`} disabled={adminState.locked || index === 0} onclick={() => move(question.id, -1)}><ArrowUp size={15} aria-hidden="true" /></button><button type="button" title={t.moveDown} aria-label={`${t.moveDown}: ${question.prompt || question.id}`} disabled={adminState.locked || index === adminState.questions.length - 1} onclick={() => move(question.id, 1)}><ArrowDown size={15} aria-hidden="true" /></button></div>
+								</article>
+							</div>
+						{/each}
+						<div class="flow-end">End of survey flow</div>
+						<div class="flow-legend"><span><i class="solid-line"></i>Required sequence</span><span><i class="dotted-line"></i>{t.optionalLink}</span><span><i class="branch-line"></i>{t.branchLink}</span></div>
+					</section>
+				{/if}
+				<div class="question-footer"><span>{t.questionMetric}: {activeQuestions.length} · {draftCount} {t.questionDraft.toLowerCase()}</span><div><button class="action-button secondary-action" type="button" disabled={adminState.locked} onclick={validateAll}><Check size={15} aria-hidden="true" />{t.validate}</button><button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={publishDraft}><ShieldCheck size={15} aria-hidden="true" />{t.publish}</button></div></div>
+
+			{:else if activeView === 'answers'}
+				<section class="panel data-panel">
+					<form class="answer-create" onsubmit={(event) => { event.preventDefault(); addCentralAnswer(); }}><label class="sr-only" for="new-answer">{t.answerPlaceholder}</label><input id="new-answer" bind:value={newAnswerText} placeholder={t.answerPlaceholder} /><button class="action-button primary-action" type="submit"><Plus size={15} aria-hidden="true" />{t.addAnswer}</button></form>
+					<div class="table-toolbar"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="answer-search">{t.searchAnswers}</label><input id="answer-search" type="search" placeholder={t.searchAnswers} bind:value={answerSearch} /></div><span class="record-count">{filteredAnswers.length} answers</span></div>
+					<div class="table-scroll"><table><thead><tr><th>{t.centralAnswer}</th><th>Answer ID</th><th>{t.answerUsage}</th><th>{t.answerState}</th><th></th></tr></thead><tbody>
+						{#each filteredAnswers as answer (answer.id)}<tr class={{ 'retired-row': !answer.active }}><td><label class="sr-only" for={`answer-${answer.id}`}>{t.centralAnswer}: {answer.id}</label><input class="answer-inline-input" id={`answer-${answer.id}`} value={answer.text} onchange={(event) => updateCentralAnswer(answer.id, event.currentTarget.value)} /></td><td><code>{answer.id}</code></td><td class="usage-cell">{answerUsage(answer.id)}</td><td><span class={['status-pill', { 'inactive-pill': !answer.active }]}>{answer.active ? t.answerActive : t.answerRetired}</span></td><td><button class="icon-button" type="button" title={answer.active ? t.retireAnswer : t.restoreAnswer} aria-label={`${answer.active ? t.retireAnswer : t.restoreAnswer}: ${answer.text}`} onclick={() => toggleCentralAnswer(answer.id)}>{#if answer.active}<Archive size={15} aria-hidden="true" />{:else}<RotateCcw size={15} aria-hidden="true" />{/if}</button></td></tr>
+						{:else}<tr><td colspan="5"><div class="empty-state"><p>{t.noAnswers}</p></div></td></tr>{/each}
+					</tbody></table></div>
+				</section>
+
+			{:else}
+				<section class="results-overview">
+					<div class="result-context panel"><p class="eyebrow">Reporting</p><h2>{t.collectionContext}</h2><p>{t.collectionState}</p><div class="result-meta"><span>{t.responsesMetric}</span><strong>0</strong></div><div class="result-meta"><span>Publication</span><strong>Not published</strong></div></div>
+					<div class="result-empty panel"><div class="result-chart" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><h2>{t.noResultsTitle}</h2><p>{t.noResultsBody}</p><span class="status-pill warning"><i></i>{t.connectionStatus}</span></div>
+				</section>
+				<div class="export-actions"><div><h2>Authorized exports</h2><p>{t.exportDisabled}</p></div><div><button class="action-button secondary-action" type="button" disabled title={t.exportDisabled}><Download size={15} aria-hidden="true" />{t.exportCsv}</button><button class="action-button secondary-action" type="button" disabled title={t.exportDisabled}><Download size={15} aria-hidden="true" />{t.exportExcel}</button></div></div>
+			{/if}
+		</section>
+	</div>
+</div>
+
+<style>
+	.admin-preview-notice { display:flex; align-items:center; gap:12px; min-height:46px; padding:8px 26px; background:#25251e; color:#e4d8a4; border-bottom:1px solid rgba(228,216,164,.2); font-size:11px; }
+	.admin-preview-notice p { margin:0; flex:1; }.admin-preview-notice span { text-transform:uppercase; letter-spacing:.12em; font-weight:800; white-space:nowrap; }
+	.admin-workspace { min-height:82vh; display:grid; grid-template-columns:244px minmax(0,1fr); background:#0b0c10; color:#c5c6c7; }
+	.admin-sidebar { display:flex; flex-direction:column; padding:24px 16px 18px; border-right:1px solid rgba(197,198,199,.15); background:#11171d; }
+	.admin-brand { display:flex; align-items:center; gap:10px; padding:8px 10px 24px; color:#c5c6c7; font-size:9px; line-height:1.3; letter-spacing:.1em; }.admin-brand strong { color:#fff; font-size:10px; }
+	.brand-mark { display:grid; grid-template-columns:repeat(3,6px); gap:3px; height:22px; align-items:end; }.brand-mark i { width:6px; background:#66fcf1; }.brand-mark i:nth-child(1){height:12px}.brand-mark i:nth-child(2){height:22px}.brand-mark i:nth-child(3){height:16px}
+	.sidebar-label { margin:18px 10px 8px; color:#78858b; font-size:9px; text-transform:uppercase; letter-spacing:.16em; font-weight:800; }.admin-nav { display:grid; gap:4px; }.admin-nav button { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:1px solid transparent; background:none; color:#aeb7ba; text-align:left; font-size:12px; cursor:pointer; }.admin-nav button:hover { color:#fff; background:rgba(197,198,199,.05); }.admin-nav button.active { background:rgba(102,252,241,.08); color:#66fcf1; border-color:rgba(102,252,241,.17); }
+	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.reset-button,.return-link { display:flex; align-items:center; gap:8px; width:100%; padding:10px 6px; border:0; background:none; color:#9ea9ad; font-size:10px; cursor:pointer; }.reset-button:hover,.return-link:hover { color:#66fcf1; }
+	.admin-main { min-width:0; }.admin-topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid rgba(197,198,199,.13); }.breadcrumb { display:flex; gap:10px; align-items:center; font-size:11px; color:#869196; }.breadcrumb strong { color:#fff; font-weight:700; }.topbar-actions { display:flex; align-items:center; gap:16px; }.save-state { color:#7f8e93; font-size:10px; }.lock-toggle { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid rgba(102,252,241,.25); background:rgba(102,252,241,.05); color:#66fcf1; font-size:10px; cursor:pointer; }.lock-toggle.locked { color:#f0b7a7; border-color:rgba(240,183,167,.3); background:rgba(240,183,167,.06); }
+	.admin-content { max-width:1540px; margin:0 auto; padding:34px clamp(20px,3vw,48px) 72px; }.page-heading { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:28px; }.page-heading h1 { margin:8px 0 7px; color:#fff; font-size:32px; letter-spacing:0; line-height:1.1; }.page-heading p:last-child { margin:0; font-size:12px; color:#aeb7ba; }.eyebrow { color:#66fcf1; text-transform:uppercase; letter-spacing:.15em; font-size:9px; font-weight:800; margin:0; }
+	.action-button { min-height:36px; display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:0 12px; font-size:10px; font-weight:800; border:1px solid transparent; cursor:pointer; white-space:nowrap; }.action-button:disabled { opacity:.4; cursor:not-allowed; }.primary-action { color:#0b0c10; background:#66fcf1; }.primary-action:hover:not(:disabled) { background:#45a29e; }.secondary-action { color:#c5c6c7; background:transparent; border-color:rgba(197,198,199,.24); }.secondary-action:hover:not(:disabled) { border-color:#66fcf1; color:#66fcf1; }
+	.lock-banner,.feedback-banner { display:flex; align-items:center; gap:10px; padding:12px 14px; margin:0 0 18px; border:1px solid rgba(240,183,167,.24); background:rgba(240,183,167,.06); color:#e7c2b8; font-size:11px; }.feedback-banner { border-color:rgba(102,252,241,.2); background:rgba(102,252,241,.05); color:#66fcf1; }
+	.metric-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }.metric-panel,.panel { background:#11171d; border:1px solid rgba(197,198,199,.13); }.metric-panel { min-height:164px; padding:18px; position:relative; }.metric-icon { width:32px; height:32px; display:grid; place-items:center; color:#66fcf1; border:1px solid rgba(102,252,241,.2); }.metric-panel p { margin:14px 0 2px; font-size:10px; text-transform:uppercase; letter-spacing:.1em; }.metric-panel > strong { color:#fff; display:block; font-size:29px; line-height:1.25; }.metric-panel > strong.metric-word { color:#66fcf1; font-size:20px; }.metric-panel small { font-size:9px; color:#849197; }
+	.overview-columns { display:grid; grid-template-columns:1.1fr .9fr; gap:12px; margin-top:14px; }.panel { padding:20px; }.panel-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }.panel-heading h2,.result-context h2,.result-empty h2,.export-actions h2 { color:#fff; font-size:16px; margin:7px 0 0; line-height:1.25; }.connection-panel > p { max-width:600px; font-size:12px; color:#aeb7ba; margin:20px 0; }.status-pill { display:inline-flex; align-items:center; gap:6px; font-size:9px; padding:5px 8px; border:1px solid rgba(102,252,241,.19); color:#66fcf1; white-space:nowrap; }.status-pill i { width:6px; height:6px; border-radius:50%; background:currentColor; }.status-pill.warning { color:#e4d8a4; border-color:rgba(228,216,164,.23); }.status-pill.inactive-pill { color:#9ca4a7; border-color:rgba(197,198,199,.2); }.connection-items { display:flex; gap:18px; border-top:1px solid rgba(197,198,199,.12); padding-top:14px; }.connection-items span { display:flex; align-items:center; gap:7px; font-size:10px; }.connection-items i { width:6px; height:6px; border:1px solid #e4d8a4; border-radius:50%; }.quick-panel { padding-bottom:10px; }.quick-panel > button { display:flex; align-items:center; gap:10px; width:100%; min-height:37px; border:0; border-top:1px solid rgba(197,198,199,.1); background:none; color:#c5c6c7; text-align:left; font-size:11px; cursor:pointer; }.quick-panel > button:first-of-type { margin-top:12px; }.quick-panel > button span { margin-left:auto; color:#66fcf1; }.quick-panel > button:hover { color:#66fcf1; }.activity-panel { margin-top:14px; }.compact-empty { padding:14px 0 0 !important; }.empty-state { min-height:120px; display:grid; place-items:center; color:#8d999e; text-align:center; font-size:11px; }.empty-state p { margin:0; }.empty-mark { color:#66fcf1; font-size:24px; }
+	.data-panel { padding:0; }.table-toolbar { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:14px 16px; border-bottom:1px solid rgba(197,198,199,.13); }.search-field { display:flex; align-items:center; gap:9px; min-width:230px; padding:0 10px; border:1px solid rgba(197,198,199,.18); color:#8b989d; }.search-field input { border:0; outline:0; background:transparent; color:#fff; width:100%; height:34px; font-size:11px; }.search-field:focus-within { border-color:#45a29e; }.record-count { font-size:10px; color:#849197; }.table-note { display:flex; align-items:center; gap:8px; padding:0 16px; font-size:10px; color:#b5c3c4; }.table-note :global(svg) { color:#66fcf1; }.table-scroll { overflow-x:auto; }table { width:100%; border-collapse:collapse; text-align:left; font-size:11px; }th { color:#819096; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; background:rgba(197,198,199,.025); }th,td { padding:12px 16px; border-top:1px solid rgba(197,198,199,.1); vertical-align:middle; }td { color:#c5c6c7; }tbody tr:hover { background:rgba(102,252,241,.025); }.user-cell { display:flex; align-items:center; gap:10px; min-width:220px; }.user-cell strong,.user-cell small { display:block; }.user-cell strong { color:#fff; font-size:11px; }.user-cell small { color:#849197; font-size:9px; }.avatar { width:29px; height:29px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.25); color:#66fcf1; font-size:9px; }.table-select,.admin-content select,.admin-content input:not([type=checkbox]):not([type=file]),.admin-content textarea { min-height:34px; padding:7px 9px; border:1px solid rgba(197,198,199,.2); background:#0b0c10; color:#c5c6c7; font-size:10px; }.table-select { width:132px; }.access-toggle { display:inline-flex; align-items:center; gap:7px; padding:6px 8px; border:1px solid rgba(102,252,241,.2); background:rgba(102,252,241,.04); color:#66fcf1; cursor:pointer; font-size:9px; }.access-toggle i { width:6px; height:6px; background:currentColor; border-radius:50%; }.access-toggle.disabled-state { color:#c4988e; border-color:rgba(196,152,142,.22); background:rgba(196,152,142,.04); }.table-scroll code,.option-editor-row code { color:#8b989d; font-size:9px; }.answer-inline-input { width:100%; min-width:150px; }.usage-cell { max-width:300px; color:#9ca8ac; font-size:10px; }
+	.question-toolbar { display:flex; justify-content:space-between; align-items:center; gap:16px; }.segmented { display:flex; border:1px solid rgba(197,198,199,.2); }.segmented button { min-height:34px; display:flex; align-items:center; gap:7px; padding:0 12px; border:0; background:none; color:#9ba6aa; font-size:10px; cursor:pointer; }.segmented button.active { background:rgba(102,252,241,.1); color:#66fcf1; }.question-toolbar-actions { display:flex; align-items:center; gap:8px; }.question-toolbar-actions .search-field { min-width:180px; }.import-button { position:relative; overflow:hidden; cursor:pointer; }.import-button input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }.small-screen-create { display:none; }.import-help { margin:9px 0 12px; color:#879398; font-size:9px; }.import-report { display:flex; justify-content:space-between; gap:10px; padding:10px 12px; margin-bottom:12px; border:1px solid rgba(102,252,241,.2); color:#66fcf1; background:rgba(102,252,241,.04); font-size:10px; }.import-report.import-error { color:#f0b7a7; border-color:rgba(240,183,167,.25); background:rgba(240,183,167,.05); }.import-report button { border:0; background:none; color:inherit; cursor:pointer; }
+	.question-admin-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(330px,.82fr); align-items:start; gap:12px; }.question-list-panel,.question-editor,.flow-panel { background:#11171d; border:1px solid rgba(197,198,199,.13); min-width:0; }.list-heading,.question-admin-row { display:grid; grid-template-columns:minmax(0,1fr) 108px 90px 70px; align-items:center; }.list-heading { min-height:34px; padding:0 12px; color:#829096; text-transform:uppercase; letter-spacing:.1em; font-size:8px; border-bottom:1px solid rgba(197,198,199,.12); }.question-admin-row { min-height:66px; padding:7px 10px; border-bottom:1px solid rgba(197,198,199,.1); gap:8px; }.question-admin-row:last-child { border-bottom:0; }.question-admin-row.chosen { background:rgba(102,252,241,.045); box-shadow:inset 2px 0 #66fcf1; }.question-admin-row:hover { background:rgba(197,198,199,.025); }.question-row-main { display:flex; align-items:center; gap:10px; min-width:0; padding:5px 0; border:0; background:none; color:inherit; text-align:left; cursor:pointer; }.question-order { color:#66fcf1; font-size:10px; }.question-row-text { min-width:0; }.question-row-text strong,.question-row-text small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.question-row-text strong { color:#fff; font-size:10px; font-weight:600; }.question-row-text small { color:#829096; font-size:8px; margin-top:4px; }.type-cell { color:#aab4b7; font-size:9px; }.question-status { display:inline-flex; align-items:center; width:max-content; padding:4px 6px; border:1px solid rgba(197,198,199,.16); color:#adb7ba; font-size:8px; }.question-status.published { color:#66fcf1; border-color:rgba(102,252,241,.2); }.question-status.draft { color:#e4d8a4; border-color:rgba(228,216,164,.22); }.question-status.retired { color:#9ca4a7; }.row-actions { display:flex; justify-content:flex-end; gap:2px; }.row-actions button,.icon-button { width:28px; height:28px; display:grid; place-items:center; border:1px solid transparent; background:none; color:#9aa6aa; cursor:pointer; }.row-actions button:hover:not(:disabled),.icon-button:hover:not(:disabled) { color:#66fcf1; border-color:rgba(102,252,241,.25); }.row-actions button:disabled,.icon-button:disabled { opacity:.3; cursor:not-allowed; }.retired-row { opacity:.56; }.question-editor { padding:16px; display:grid; gap:8px; }.editor-heading { display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid rgba(197,198,199,.13); margin-bottom:4px; }.editor-heading h2 { color:#fff; font-size:14px; margin:5px 0 0; }.question-editor > label,.editor-two-col label,.editor-label-row .field-label { display:block; color:#b8c2c5; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }.question-editor textarea,.question-editor input:not([type=checkbox]),.question-editor select { width:100%; }.question-editor textarea { resize:vertical; }.editor-two-col { display:grid; grid-template-columns:1fr 1fr; gap:9px; }.editor-two-col > div { min-width:0; }.check-setting { display:flex !important; align-items:center; gap:8px; min-height:34px; padding:5px 0; cursor:pointer; }.check-setting input { accent-color:#66fcf1; }.check-setting span { color:#c5c6c7; text-transform:none; letter-spacing:0; }.editor-label-row { display:flex; justify-content:space-between; align-items:center; margin-top:4px; }.text-action { display:inline-flex; align-items:center; gap:5px; border:0; background:none; color:#66fcf1; font-size:9px; cursor:pointer; }.text-action:disabled { opacity:.4; cursor:not-allowed; }.editor-help { color:#829096; font-size:9px; margin:0; }.option-editor-row { display:grid; grid-template-columns:minmax(0, 1fr) minmax(110px, .7fr) 75px 28px; align-items:center; gap:5px; }.option-editor-row input { min-width:0; }.danger-action:hover:not(:disabled),.retire-action { color:#e1a89b; }.editor-lock { display:flex; align-items:center; gap:7px; color:#e1a89b; font-size:9px; margin:0; }.validation-issues { display:flex; align-items:flex-start; gap:7px; color:#e1a89b; font-size:9px; }.validation-issues :global(svg) { flex:none; }.editor-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:12px; border-top:1px solid rgba(197,198,199,.12); }.editor-actions .action-button { white-space:normal; text-align:center; }
+	.flow-panel { padding:20px; }.flow-start,.flow-end { display:flex; align-items:center; justify-content:center; gap:10px; width:max-content; margin:0 auto; padding:10px 15px; border:1px solid rgba(102,252,241,.32); color:#66fcf1; font-size:10px; }.flow-start span { font-size:9px; }.flow-end { border-color:rgba(197,198,199,.2); color:#9aa4a7; margin-top:0; }.flow-item { max-width:760px; margin:0 auto; }.flow-connector { height:30px; display:flex; justify-content:center; }.flow-connector span { border-left:1px solid #45a29e; height:100%; }.flow-connector.optional-connector span { border-left-style:dotted; }.flow-connector.branch-connector span { border-left:2px dashed #66fcf1; }.flow-node { display:grid; grid-template-columns:34px minmax(0,1fr) auto 58px; gap:12px; align-items:center; padding:14px; border:1px solid rgba(197,198,199,.16); background:#151d24; }.flow-node-index { color:#66fcf1; font-size:10px; }.flow-node-copy { min-width:0; }.flow-node-meta { display:flex; flex-wrap:wrap; gap:8px; color:#66fcf1; text-transform:uppercase; letter-spacing:.08em; font-size:8px; }.flow-node-meta span + span { color:#9ca8ac; }.flow-node h3 { color:#fff; font-size:12px; line-height:1.3; margin:7px 0 4px; }.flow-node small { color:#829096; font-size:8px; }.flow-legend { display:flex; justify-content:center; flex-wrap:wrap; gap:20px; margin-top:20px; color:#9aa6aa; font-size:9px; }.flow-legend span { display:flex; align-items:center; gap:7px; }.flow-legend i { width:20px; border-top:1px solid #45a29e; }.flow-legend i.dotted-line { border-top-style:dotted; }.flow-legend i.branch-line { border-top:2px dashed #66fcf1; }.question-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; color:#849197; font-size:9px; }.question-footer > div { display:flex; gap:8px; }
+	.answer-create { display:flex; gap:8px; padding:14px 16px 0; }.answer-create input { flex:1; min-width:0; }.answer-create .action-button { flex:none; }.answer-create + .table-toolbar { border-top:1px solid rgba(197,198,199,.13); margin-top:14px; }.answer-inline-input { min-width:160px; }
+	.results-overview { display:grid; grid-template-columns:minmax(240px,.75fr) minmax(0,1.25fr); gap:12px; }.result-context h2,.result-empty h2 { margin:8px 0 12px; }.result-context > p:not(.eyebrow),.result-empty > p { color:#9ca8ac; font-size:11px; line-height:1.6; }.result-meta { display:flex; justify-content:space-between; border-top:1px solid rgba(197,198,199,.13); padding:12px 0; font-size:10px; }.result-meta strong { color:#fff; }.result-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:250px; }.result-chart { width:100%; height:85px; display:flex; align-items:end; gap:10px; border-bottom:1px solid rgba(197,198,199,.14); margin-bottom:22px; }.result-chart span { flex:1; height:6%; background:rgba(102,252,241,.25); }.result-chart span:nth-child(2) { height:12%; }.result-chart span:nth-child(3) { height:9%; }.result-chart span:nth-child(4) { height:18%; }.result-chart span:nth-child(5) { height:4%; }.export-actions { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-top:14px; padding:20px; background:#11171d; border:1px solid rgba(197,198,199,.13); }.export-actions h2 { margin:0 0 7px; }.export-actions p { color:#89969b; font-size:10px; margin:0; }.export-actions > div:last-child { display:flex; flex-wrap:wrap; gap:8px; }
+	:global(.admin-content :focus-visible),:global(.admin-workspace button:focus-visible),:global(.admin-workspace a:focus-visible),:global(.admin-workspace input:focus-visible),:global(.admin-workspace select:focus-visible),:global(.admin-workspace textarea:focus-visible) { outline:2px solid #66fcf1; outline-offset:2px; }
+	.survey-publication-panel { margin-top:14px; }.survey-publication-panel > p { max-width:760px; margin:14px 0; color:#9ca8ac; font-size:11px; line-height:1.6; }.survey-publication-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px 14px; padding-top:14px; border-top:1px solid rgba(197,198,199,.13); }.survey-publication-controls > label { grid-column:1 / -1; color:#aeb7ba; font-size:10px; }.survey-publication-controls > input { width:min(260px,100%); color-scheme:dark; }.survey-publication-actions { grid-column:2; grid-row:2 / span 2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+	@media (max-width:760px) { .survey-publication-controls { grid-template-columns:1fr; }.survey-publication-actions { grid-column:1; grid-row:auto; justify-content:stretch; }.survey-publication-actions button { flex:1; } }
+	@media (max-width:1100px) { .admin-workspace { grid-template-columns:205px minmax(0,1fr); }.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.question-admin-layout { grid-template-columns:1fr; }.question-editor { max-width:none; }.question-toolbar { align-items:flex-start; flex-direction:column; }.question-toolbar-actions { width:100%; }.question-toolbar-actions .search-field { flex:1; }.small-screen-create { display:inline-flex; } }
+	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading > .action-button { align-self:stretch; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp: 2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.admin-preview-notice { align-items:flex-start; padding:10px 14px; }.admin-preview-notice span { font-size:8px; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }
+	@media (max-width:480px) { .admin-preview-notice p { font-size:9px; }.admin-preview-notice span { display:none; }.breadcrumb { font-size:9px; }.topbar-actions { gap:8px; }.save-state { display:none; }.lock-toggle { font-size:9px; }.metric-grid { grid-template-columns:1fr 1fr; gap:7px; }.metric-panel { min-height:140px; padding:12px; }.metric-panel > strong { font-size:24px; }.metric-panel > strong.metric-word { font-size:16px; }.metric-panel small { font-size:8px; }.metric-panel p { font-size:8px; }.table-toolbar { padding:10px; }.search-field { min-width:0; width:100%; }.table-note { align-items:flex-start; padding:0 10px; }.table-scroll table { min-width:620px; }.question-toolbar-actions .action-button { flex:1; }.segmented { width:100%; }.segmented button { flex:1; justify-content:center; }.list-heading { grid-template-columns:minmax(0,1fr) 68px 58px 46px; padding:0 6px; font-size:7px; }.question-admin-row { grid-template-columns:minmax(0,1fr) 68px 58px 46px; }.question-order { font-size:8px; }.question-row-text strong { font-size:9px; }.question-row-text small { font-size:7px; }.question-editor { padding:12px; }.editor-two-col { gap:6px; }.flow-panel { padding:12px 8px; }.flow-node { grid-template-columns:20px minmax(0,1fr) 42px; gap:6px; }.flow-node h3 { font-size:10px; }.flow-legend { justify-content:flex-start; gap:10px; font-size:8px; }.answer-create { padding:10px; flex-wrap:wrap; }.answer-create .action-button { width:100%; }.question-footer > div { flex-direction:column; }.question-footer > div button { width:100%; } }
+</style>
