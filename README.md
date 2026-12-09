@@ -45,11 +45,11 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 
 ## Development
 
-Requires Node.js and npm.
+Requires Node.js and pnpm.
 
 ```sh
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 The development server prints its local URL when ready.
@@ -57,13 +57,13 @@ The development server prints its local URL when ready.
 ## Checks and Build
 
 ```sh
-npm run check
-npm test
-npm run build
-npm start
+pnpm check
+pnpm test
+pnpm build
+pnpm start
 ```
 
-`npm run check` runs Svelte and TypeScript diagnostics. `npm test` runs the Vitest suite. `npm run build` creates the Node-server production build. `npm start` starts that server and requires `MONGODB_URI` and `MONGODB_DB` in `.env`.
+`pnpm check` runs Svelte and TypeScript diagnostics. `pnpm test` runs the Vitest suite. `pnpm build` creates the Node-server production build. `pnpm start` starts that server and requires `MONGODB_URI` and `MONGODB_DB` in `.env`.
 
 ## MongoDB Initialization
 
