@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { surveyQuestions, surveySections, surveyUi as t } from '../../lib/locales/en';
-	import { adminStorageKey, resolveSurveyRouteState } from '../../lib/survey/publication';
+	import { untrack } from 'svelte';
+	import { surveySections, surveyUi as t } from '../../lib/locales/en';
+	import type { PageProps } from './$types';
 	import {
 		applyAnswer,
 		getVisibleQuestions,
@@ -13,21 +13,14 @@
 		type SurveyQuestion
 	} from '../../lib/survey/model';
 
+	let { data }: PageProps = $props();
+	const initialSurveyData = untrack(() => data);
+
 	type Stage = 'intro' | 'survey' | 'review' | 'complete';
 	type SurveySection = { id: string; title: string; subtitle: string };
-	type DemoState = {
-		participantId: string;
-		answers: AnswerMap;
-		optionOrders: Record<string, string[]>;
-		scaleOrders: Record<string, number[]>;
-		submitted: boolean;
-		lastPage: number;
-	};
-
-	const storageKey = 'stateofsa-survey-demo-v1';
-	let routeMode = $state<'waiting' | 'preview' | 'participant'>('waiting');
-	let expectedLaunchDate = $state('');
-	let activeQuestions = $state<SurveyQuestion[]>(surveyQuestions);
+	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
+	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
+	let activeQuestions = $state<SurveyQuestion[]>(initialSurveyData.questions);
 	let activeSections = $state<SurveySection[]>([...surveySections]);
 	let stage = $state<Stage>('intro');
 	let currentPage = $state(0);
@@ -58,24 +51,8 @@
 		})
 	);
 
-	onMount(() => {
-		let configuration: unknown = null;
-		try {
-			const stored = localStorage.getItem(adminStorageKey);
-			if (stored) configuration = JSON.parse(stored) as unknown;
-		} catch {
-			configuration = null;
-		}
-		const requestedPreview = new URLSearchParams(location.search).get('preview') === '1';
-		const routeState = resolveSurveyRouteState(configuration, requestedPreview);
-		routeMode = routeState.mode;
-		if (routeState.mode === 'waiting') {
-			expectedLaunchDate = routeState.expectedLaunchDate;
-			return;
-		}
-		activeQuestions = routeState.questions.length ? routeState.questions : surveyQuestions;
+	$effect(() => {
 		activeSections = createSections(activeQuestions);
-		hasSavedDemo = routeState.mode === 'participant' && Boolean(readSavedState());
 	});
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
@@ -97,27 +74,6 @@
 		return Number.isNaN(date.getTime())
 			? t.launchDateNotAnnounced
 			: new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
-	}
-
-	function readSavedState(): DemoState | null {
-		try {
-			const raw = localStorage.getItem(storageKey);
-			if (!raw) return null;
-			const saved = JSON.parse(raw) as DemoState;
-			return saved.participantId && saved.answers ? saved : null;
-		} catch {
-			return null;
-		}
-	}
-
-	function writeSavedState(state: DemoState) {
-		if (routeMode === 'preview') return;
-		try {
-			localStorage.setItem(storageKey, JSON.stringify(state));
-			hasSavedDemo = true;
-		} catch {
-			selectionMessage = t.appError;
-		}
 	}
 
 	function shuffle<T>(items: T[]): T[] {
@@ -151,43 +107,17 @@
 
 	function startDemo() {
 		if (routeMode === 'waiting') return;
-		const saved = routeMode === 'participant' ? readSavedState() : null;
-		if (saved) {
-			participantId = saved.participantId;
-			answers = saved.answers;
-			optionOrders = saved.optionOrders;
-			scaleOrders = saved.scaleOrders;
-			currentPage = saved.lastPage ?? 0;
-			stage = saved.submitted ? 'complete' : 'survey';
-			return;
-		}
 		participantId = routeMode === 'preview' ? '' : crypto.randomUUID();
 		answers = {};
 		optionOrders = createOptionOrders();
 		scaleOrders = createScaleOrders();
 		currentPage = 0;
 		stage = 'survey';
-		if (routeMode === 'participant') writeSavedState({ participantId, answers, optionOrders, scaleOrders, submitted: false, lastPage: 0 });
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	function persistCurrentPage() {
-		if (routeMode !== 'participant' || !participantId) return;
-		const previous = readSavedState();
-		const nextAnswers = { ...(previous?.answers ?? {}) };
-		const visibleIds = new Set(visibleQuestions.map((question) => question.id));
-		for (const question of activeQuestions.filter((item) => item.page === currentPage)) {
-			if (visibleIds.has(question.id) && answers[question.id]) nextAnswers[question.id] = answers[question.id];
-			else delete nextAnswers[question.id];
-		}
-		writeSavedState({
-			participantId,
-			answers: nextAnswers,
-			optionOrders,
-			scaleOrders,
-			submitted: false,
-			lastPage: currentPage
-		});
+		// Participant page answers remain in the current session until final submission.
 	}
 
 	function handleExit() {
@@ -320,7 +250,7 @@
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	function completeDemo() {
+	async function completeDemo() {
 		if (routeMode === 'preview') return;
 		const invalid = validatePage(visibleQuestions, answers);
 		if (invalid.length) {
@@ -330,13 +260,22 @@
 			validationVisible = true;
 			return;
 		}
-		writeSavedState({ participantId, answers, optionOrders, scaleOrders, submitted: true, lastPage: currentPage });
+		if (routeMode === 'participant') {
+			const response = await fetch('/survey', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ participantRandomId: participantId, responses: answers })
+			});
+			if (!response.ok) {
+				selectionMessage = t.appError;
+				return;
+			}
+		}
 		stage = 'complete';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	function resetDemo() {
-		if (routeMode === 'participant') localStorage.removeItem(storageKey);
 		answers = {};
 		participantId = '';
 		optionOrders = {};

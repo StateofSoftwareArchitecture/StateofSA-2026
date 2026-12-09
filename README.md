@@ -28,9 +28,9 @@ User-facing content is designed for locale-based translation, including question
 
 ## Current Prototype
 
-This repository currently provides a local SvelteKit prototype of the public website, participant survey flow, and admin workspace. The admin demo stores configuration in the current browser's `localStorage`; its published snapshot and expected launch date are therefore not shared with other browsers or users. Demo survey answers are also local to the browser.
+This repository runs SvelteKit with the Node adapter. Survey and admin route loads read MongoDB server-side, and survey submissions and admin mutations are sent to MongoDB-backed endpoints. The application database defaults to `stateofsa-2026-stg` and can be changed with `MONGODB_DB`.
 
-OAuth sign-in, MongoDB persistence, server-enforced roles, shared publication state, live submissions, production exports, and production result aggregation are not connected. The local preview routes are not an authorization boundary and must not be used to protect sensitive drafts or participant data.
+OAuth sign-in and server-enforced authorization are not yet connected. The local routes must not be used as a security boundary for sensitive drafts or participant data until authentication and role enforcement are implemented.
 
 The full product requirements are documented in [specs/001-survey-platform/spec.md](specs/001-survey-platform/spec.md).
 
@@ -60,7 +60,19 @@ The development server prints its local URL when ready.
 npm run check
 npm test
 npm run build
-npm run preview
+npm start
 ```
 
-`npm run check` runs Svelte and TypeScript diagnostics. `npm test` runs the Vitest suite. `npm run build` creates the production build using the configured SvelteKit adapter.
+`npm run check` runs Svelte and TypeScript diagnostics. `npm test` runs the Vitest suite. `npm run build` creates the Node-server production build. `npm start` starts that server and requires `MONGODB_URI` and `MONGODB_DB` in `.env`.
+
+## MongoDB Initialization
+
+MongoDB collection scripts are stored in `scripts/mongodb/`. Each script creates or updates one collection with JSON Schema validation and indexes. The scripts do not contain database credentials.
+
+Using `mongosh` with the URI from `.env`, initialize every spec entity collection with:
+
+```javascript
+load('scripts/mongodb/init-all.js')
+```
+
+The initialization includes `centralAnswers` for the reusable answer store described by the specification. The `roles` collection is also seeded with `participant` and `admin` records.
