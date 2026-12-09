@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Papa from 'papaparse';
-	import { onMount } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
+	import type { PageProps } from './$types';
 	import {
 		Archive,
 		ArrowDown,
@@ -25,9 +25,8 @@
 		Users,
 		X
 	} from '@lucide/svelte';
-	import { adminUi as t, surveyQuestions } from '../../lib/locales/en';
+	import { adminUi as t } from '../../lib/locales/en';
 	import { assignCentralAnswer, moveQuestion, updateQuestion, validateQuestion } from '../../lib/admin/admin-model';
-	import { adminStorageKey } from '../../lib/survey/publication';
 	import type { QuestionType, SurveyOption, SurveyQuestion } from '../../lib/survey/model';
 
 	type View = 'overview' | 'users' | 'questions' | 'answers' | 'results';
@@ -46,6 +45,9 @@
 	};
 	type ImportRow = { id?: string; category?: string; type?: string; prompt?: string; required?: string; options?: string };
 
+	let { data }: PageProps = $props();
+	const initialAdminData = untrack(() => data);
+
 	const questionTypes: QuestionType[] = ['directions', 'scale', 'multi', 'single', 'essay', 'shortText', 'numeric', 'familiarity'];
 	const navItems: { id: View; label: string }[] = [
 		{ id: 'overview', label: t.navOverview },
@@ -54,52 +56,11 @@
 		{ id: 'answers', label: t.navAnswers },
 		{ id: 'results', label: t.navResults }
 	];
-	const demoUsers: AdminUser[] = [
-		{ id: 'demo-admin', name: 'Demo Administrator', email: 'admin@example.invalid', role: 'admin', active: true },
-		{ id: 'demo-participant-01', name: 'Participant One', email: 'participant01@example.invalid', role: 'participant', active: true },
-		{ id: 'demo-participant-02', name: 'Participant Two', email: 'participant02@example.invalid', role: 'participant', active: false }
-	];
-
-	function attachAnswerReferences(options?: SurveyOption[]): SurveyOption[] | undefined {
-		return options?.map((option) => ({
-			...option,
-			answerId: option.answerId ?? `answer-${option.id}`,
-			subOptions: attachAnswerReferences(option.subOptions)
-		}));
-	}
-
 	function collectAnswerIds(options: SurveyOption[] = []): string[] {
 		return options.flatMap((option) => [option.answerId, ...collectAnswerIds(option.subOptions)]).filter((id): id is string => Boolean(id));
 	}
 
-	function makeCentralAnswers(questions: SurveyQuestion[]): CentralAnswer[] {
-		const answers = new SvelteMap<string, CentralAnswer>();
-		for (const question of questions) {
-			for (const option of question.options ?? []) {
-				for (const item of [option, ...(option.subOptions ?? [])]) {
-					const id = `answer-${item.id}`;
-					const existing = answers.get(id);
-					if (existing) existing.usedBy = [...new Set([...existing.usedBy, question.id])];
-					else answers.set(id, { id, text: item.label, active: true, usedBy: [question.id] });
-				}
-			}
-		}
-		return [...answers.values()];
-	}
-
-	function createInitialState(): AdminState {
-		return {
-			questions: surveyQuestions.map((question) => ({ ...question, options: attachAnswerReferences(question.options), status: 'published' })),
-			users: demoUsers.map((user) => ({ ...user })),
-			answers: makeCentralAnswers(surveyQuestions),
-			locked: false,
-			surveyPublished: false,
-			expectedLaunchDate: '',
-			publishedQuestions: []
-		};
-	}
-
-	let adminState = $state<AdminState>(createInitialState());
+	let adminState = $state<AdminState>(initialAdminData.adminState as unknown as AdminState);
 	let activeView = $state<View>('overview');
 	let questionMode = $state<'list' | 'flow'>('list');
 	let questionSearch = $state('');
@@ -140,28 +101,15 @@
 	));
 	const selectedQuestion = $derived(adminState.questions.find((question) => question.id === selectedQuestionId));
 
-	onMount(() => {
-		try {
-				const stored = localStorage.getItem(adminStorageKey);
-			if (stored) {
-					const saved = JSON.parse(stored) as Partial<AdminState>;
-					adminState = {
-						...createInitialState(),
-						...saved,
-						surveyPublished: saved.surveyPublished === true,
-						expectedLaunchDate: saved.expectedLaunchDate ?? '',
-						publishedQuestions: saved.publishedQuestions ?? []
-					};
-				localChanges = true;
-			}
-		} catch {
-			feedback = t.importFailure;
-		}
-	});
 
-	function persist() {
+	async function persist() {
 		try {
-			localStorage.setItem(adminStorageKey, JSON.stringify(adminState));
+			const response = await fetch('/api/admin/state', {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(adminState)
+			});
+			if (!response.ok) throw new Error('database save failed');
 			localChanges = true;
 			feedback = t.savedLocally;
 		} catch {
@@ -469,13 +417,7 @@
 
 	function resetDemo() {
 		if (!window.confirm(t.resetConfirm)) return;
-		localStorage.removeItem(adminStorageKey);
-		adminState = createInitialState();
-		selectedQuestionId = '';
-		draft = null;
-		feedback = '';
-		importReport = '';
-		localChanges = false;
+		window.location.reload();
 	}
 </script>
 
