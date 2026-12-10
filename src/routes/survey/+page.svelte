@@ -289,11 +289,7 @@
 
 	function exitPreview() {
 		if (routeMode !== 'preview') return;
-		stage = 'intro';
-		answers = {};
-		currentPage = 0;
-		validationVisible = false;
-		window.scrollTo({ top: 0, behavior: 'smooth' });
+		window.location.assign('/admin');
 	}
 
 	function focusQuestion(questionId: string) {
