@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env';
 import { MongoClient, type Db } from 'mongodb';
 
 let client: MongoClient | null = null;
