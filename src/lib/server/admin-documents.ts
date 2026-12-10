@@ -1,0 +1,31 @@
+export const defaultSurveyId = 'main-survey';
+
+export function localizedText(value: unknown): string {
+	if (value && typeof value === 'object') return String((value as Record<string, unknown>).EN ?? '');
+	return value == null ? '' : String(value);
+}
+
+function omitUndefined(source: Record<string, unknown>): Record<string, unknown> {
+	return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== null));
+}
+
+// Matches the validators in scripts/mongodb: localized text is stored as { EN } and every question belongs to a survey.
+export function toQuestionDocument(question: Record<string, unknown>, displayPosition: number): Record<string, unknown> {
+	return omitUndefined({
+		...question,
+		prompt: { EN: localizedText(question.prompt) },
+		description: question.description ? { EN: localizedText(question.description) } : undefined,
+		required: Boolean(question.required),
+		displayPosition,
+		status: question.status ?? 'draft'
+	});
+}
+
+export function toCentralAnswerDocument(answer: Record<string, unknown>): Record<string, unknown> {
+	return {
+		id: answer.id,
+		text: { EN: localizedText(answer.text) },
+		active: answer.active !== false,
+		usedByQuestionIds: answer.usedBy ?? []
+	};
+}
