@@ -10,7 +10,7 @@ export const surveyUi = {
 	waitSummary: 'Please check back when the survey opens. You cannot start or submit a response while participation is closed.',
 	expectedLaunchDateLabel: 'Expected launch date',
 	launchDateNotAnnounced: 'Not announced',
-	returnToPublicSite: 'Return to public site',
+	returnToPublicSite: 'Return home',
 	draftPreviewLabel: 'Administrator draft preview',
 	draftPreviewNotice: 'Preview only. Answers are temporary and cannot be submitted.',
 	previewPrivacy: 'Draft answers exist only in this page and are discarded when preview ends.',

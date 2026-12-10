@@ -204,6 +204,25 @@ A visitor or participant selects a supported language and receives the complete 
 
 ---
 
+### User Story 12 - Manage Profile and Survey History (Priority: P1)
+
+An authenticated participant can review their profile, open their own completed survey responses, and permanently delete their profile when they no longer want an account.
+
+**Why this priority**: Participants need control over their account and a private way to revisit their previous submissions.
+
+**Independent Test**: Can be fully tested by signing in, opening the profile, following a completed-survey link, confirming another participant's result is inaccessible, and deleting the account.
+
+**Acceptance Scenarios**:
+
+1. **Given** a visitor signs in through a configured social provider with a verified email, **When** no account exists for that identity or verified email, **Then** the system creates a participant account in MongoDB and establishes an authenticated session.
+2. **Given** a returning participant signs in with a linked social identity, **When** authentication succeeds, **Then** the participant is returned to the existing account rather than receiving a duplicate account.
+3. **Given** an authenticated participant opens their profile, **When** they have completed surveys, **Then** the system lists those surveys and provides a link to view each participant-owned submission.
+4. **Given** a participant opens a completed-survey link, **When** the submission belongs to their account, **Then** the system displays their submitted responses; a different participant's submission is not accessible.
+5. **Given** a participant confirms permanent profile deletion, **When** the deletion succeeds, **Then** the account, linked social identities, and active sign-in sessions are removed, completed submissions and their account-derived identifiers are unlinked while retained anonymously, and the deleted account can no longer access profile or survey data.
+6. **Given** social sign-in is cancelled, fails, or does not provide a verified email, **When** the visitor returns to the application, **Then** no account or authenticated session is created and an actionable message is shown.
+
+---
+
 ### Edge Cases
 
 - A participant closes or loses connectivity during the survey and attempts to resume or submit from another session.
@@ -220,6 +239,10 @@ A visitor or participant selects a supported language and receives the complete 
 - OAuth2 sign-in is unavailable, cancelled, or rejected by a social provider.
 - A social provider identity has conflicting account details or is not authorized for a protected route.
 - An administrator role is removed while an existing session remains active.
+- A social provider returns an unverified email, no stable identity, or an identity already linked to another account.
+- A participant attempts to open another participant's profile or completed-survey result.
+- Profile deletion is retried after a partial service failure or while the participant has multiple active sessions.
+- A participant deletes their profile after completing a survey; retained responses must no longer identify or link to the deleted account.
 - MongoDB data is unavailable during user administration, question configuration, or result export.
 - Randomized scale direction or response-option order must remain stable within an active participant session.
 - Exclusive multiselect options conflict with another selected option or open-text details are incomplete.
@@ -323,6 +346,11 @@ A visitor or participant selects a supported language and receives the complete 
 - **FR-066**: When a visitor selects the take-survey entry point and no survey has been published, the system MUST display a wait page instead of the survey-taking flow. The wait page MUST show the configured expected launch date; if no date has been announced, it MUST clearly state that the date has not been announced.
 - **FR-067**: The unpublished-survey wait state MUST prevent survey participation, including starting a participant session, answering questions, and submitting responses.
 - **FR-068**: An authorized administrator MUST be able to preview a valid unpublished survey draft without publishing it. The preview MUST be clearly distinguished from participant mode and MUST NOT record participant responses or submissions.
+- **FR-069**: When a visitor successfully authenticates through a configured social provider using a verified email, the system MUST create or retrieve the corresponding MongoDB account, assign participant access to a new account, and establish an authenticated session.
+- **FR-070**: The system MUST provide an authenticated participant profile that lists their completed surveys and links to their own submitted responses.
+- **FR-071**: The system MUST prevent participants from viewing another account's profile or completed survey responses.
+- **FR-072**: The system MUST require explicit confirmation before permanent profile deletion. On success, it MUST remove the account and its linked social identities and active sign-in sessions, delete the account's in-progress participant sessions, and remove account associations and account-derived identifiers from completed submissions while retaining those submissions anonymously.
+- **FR-073**: After profile deletion, all existing sign-in sessions for that account MUST be invalidated, and the deleted account MUST no longer be able to access profile or participant survey data.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -330,9 +358,10 @@ A visitor or participant selects a supported language and receives the complete 
 - **Question**: A survey item with a unique item ID, localized text, type, validation, required state, display position, display or skip rules, and publication state.
 - **Response Option**: A localized selectable answer assignment for a question, with a unique option ID, display position, anchoring behavior, exclusivity, open-text behavior, and optional piped use.
 - **Participant Session**: A participant's in-progress interaction with a survey, including temporary responses and recovery state.
-- **Submission**: A participant's final set of responses, submission time, and deduplication or revision state.
+- **Submission**: A participant's final set of responses, submission time, and deduplication or revision state; an account association supports private result history and can be removed to retain anonymous results after profile deletion.
 - **Published Result**: An aggregated, reviewable representation of submissions, including context, collection period, and privacy safeguards.
-- **Account**: A registered participant's persistent identity, including social provider identity, role assignments, account state, and participation settings.
+- **Account**: A registered participant's persistent identity, including verified email, linked social identities, role assignments, account state, and participation settings.
+- **Profile**: The private participant-facing view of account details and links to that account's completed survey submissions.
 - **Role**: An authorization classification assigned to an account, including participant and administrator permissions.
 - **Social Identity**: The provider-issued OAuth2 identity information used to authenticate and link an account.
 - **Question Configuration**: A versioned MongoDB record controlling question text, response type, validation, applicability, display order, and publication state.
@@ -375,16 +404,21 @@ A visitor or participant selects a supported language and receives the complete 
 - **SC-025**: 100% of locale keys used by the public and protected experiences exist in the reference locale and are reported for any missing fallback in a language file.
 - **SC-026**: At least 95% of participants can select, see, and retain a supported language across the survey flow on the first attempt.
 - **SC-027**: Right-to-left locales render correctly across navigation, forms, survey questions, results, and sponsor content without overlapping or inaccessible controls.
+- **SC-028**: Every successful first-time social sign-in with a verified email creates exactly one participant account, and repeat sign-ins resolve to that same account.
+- **SC-029**: 100% of completed surveys linked to an account are listed on that participant's profile and open the correct submission.
+- **SC-030**: 100% of attempts to access another participant's profile or survey responses are denied.
+- **SC-031**: After confirmed profile deletion, no account, linked social identity, or active session remains, and retained completed submissions contain neither an account link nor account-derived identifiers.
 
 ## Assumptions
 
 - Survey participation requires social sign-in through a configured provider; the public content website remains accessible without authentication.
 - The platform is initially public-facing and serves one active survey at a time.
 - Survey questions, answer choices, publication schedules, and result definitions are approved external survey content rather than specified by this request.
-- Participants need only be identified by a submission's deduplication state, not by a public profile, unless a future requirement changes that scope.
-- Individual submissions are retained and processed privately in accordance with the survey privacy notice.
+- Participants have a private profile for account management and access to their own completed survey responses; profiles and individual responses are never publicly accessible.
+- Completed submissions are retained anonymously after profile deletion, while identity, login, and profile access are permanently removed.
 - In-progress response recovery depends on browser or participant-session continuity and does not override privacy or consent requirements.
 - Social identity providers authenticate participants; the application does not provide guest survey access or local password registration.
+- Google and LinkedIn are supported when their social sign-in credentials are configured; additional providers are outside this specification.
 - Accounts are stored in MongoDB and linked to verified provider identities; provider credentials are not stored by the application.
 - The implementation stack MUST use the latest stable version of SvelteKit available when development begins.
 - The interface visual palette is fixed by the project values: primary `#1F2833`, secondary `#0B0C10`, tertiary `#66FCF1`, accent `#C5C6C7`, pure white `#FFFFFF`, heading `#66FCF1`, text `#C5C6C7`, and hover `#45A29E`.

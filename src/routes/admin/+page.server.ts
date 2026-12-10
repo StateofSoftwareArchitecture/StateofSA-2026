@@ -1,6 +1,8 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
 
+export const prerender = false;
+
 export const load: PageServerLoad = async () => {
 	const database = await getDatabase();
 	const [surveys, questions, accounts, answers, locks] = await Promise.all([

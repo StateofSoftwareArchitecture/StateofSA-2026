@@ -1,6 +1,9 @@
 import type { PageServerLoad } from './$types';
+import { error } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
 import type { SurveyQuestion } from '../../lib/survey/model';
+
+export const prerender = false;
 
 function toQuestion(document: Record<string, unknown>): SurveyQuestion & { status?: string } {
 	return {
@@ -23,10 +26,12 @@ function toQuestion(document: Record<string, unknown>): SurveyQuestion & { statu
 	};
 }
 
-export const load: PageServerLoad = async ({ url }) => {
-	const database = await getDatabase();
+export const load: PageServerLoad = async ({ url, locals }) => {
 	const preview = url.searchParams.get('preview') === '1';
 
+	if (preview && !locals.user?.roles.includes('admin')) error(403, 'Administrator access is required to preview drafts');
+
+	const database = await getDatabase();
 	if (preview) {
 		const documents = await database.collection('questions').find({ status: { $ne: 'retired' } }).sort({ page: 1, displayPosition: 1 }).toArray();
 		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map(toQuestion) };

@@ -354,7 +354,7 @@
 
 <section class="survey-shell" aria-label={t.mainLandmark}>
 	<div class="survey-topline">
-		<a class="survey-back-link" href="/">← <span>Public site</span></a>
+		<a class="survey-back-link" href="/">← <span>Home</span></a>
 		<div class="survey-product-label"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>{t.brand}</div>
 		<span class="demo-chip">{routeMode === 'preview' ? t.draftPreviewLabel : t.demoLabel}</span>
 	</div>
@@ -538,7 +538,7 @@
 			<p>{t.completeSummary}</p>
 			<div class="completion-id"><span>{t.participantId}</span><strong>{participantId}</strong></div>
 			<div class="completion-id"><span>{t.responseStatus}</span><strong>{t.resultSaved}</strong></div>
-			<div class="completion-actions"><a class="button secondary" href="/">Return to public site</a><button class="quiet-button" type="button" onclick={resetDemo}>{t.startOver}</button></div>
+			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetDemo}>{t.startOver}</button></div>
 		</section>
 	{/if}
 	{/if}

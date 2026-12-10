@@ -1,0 +1,24 @@
+import { error, redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { getAuthenticatedUser } from './lib/server/auth';
+
+const protectedRoutes = new Set(['/survey', '/admin', '/api/admin/state', '/profile', '/profile/results/[id]']);
+const adminRoutes = new Set(['/admin', '/api/admin/state']);
+
+export const handle: Handle = async ({ event, resolve }) => {
+	event.locals.user = await getAuthenticatedUser(event.cookies);
+
+	const routeId = event.route.id;
+	if (routeId && protectedRoutes.has(routeId)) {
+		if (!event.locals.user) {
+			const requestSearch = new URL(event.request.url).search;
+			const redirectTo = `${event.url.pathname}${requestSearch}`;
+			redirect(303, `/login?redirectTo=${encodeURIComponent(redirectTo)}`);
+		}
+		if (adminRoutes.has(routeId) && !event.locals.user.roles.includes('admin')) {
+			error(403, 'Administrator access is required');
+		}
+	}
+
+	return resolve(event);
+};

@@ -11,12 +11,12 @@
 		<p class="hero-summary">A global view of how architecture decisions are made, scaled, and understood across modern software teams.</p>
 		<div class="hero-actions">
 			<a class="button primary" href="/survey">Take the survey <span aria-hidden="true">↗</span></a>
-			<a class="text-link" href="/about">Explore the study <span aria-hidden="true">→</span></a>
+			<a class="text-link" href="/about">Learn more about the survey<span aria-hidden="true">→</span></a>
 		</div>
 	</div>
 	<div class="hero-status">
 		<p>Survey status</p>
-		<strong><i></i> Check current status</strong>
+		<strong><i></i> CLOSED</strong>
 	</div>
 </section>
 
