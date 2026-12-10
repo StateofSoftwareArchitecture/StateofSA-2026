@@ -28,7 +28,7 @@ User-facing content is designed for locale-based translation, including question
 
 ## Authentication Configuration
 
-Configure at least one provider and the MongoDB connection in `.env`:
+Configure at least one provider and the MongoDB connection in `.env.local` (the server also falls back to `.env`; variables already set in the host environment always take precedence):
 
 ```dotenv
 MONGODB_URI=
@@ -45,7 +45,7 @@ base_url=http://localhost:5173
 port=5173
 ```
 
-Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
+Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The Auth0 variable names may also be provided in uppercase (for example `ISSUER_BASE_URL`), which matters on case-sensitive Linux hosts. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
 
 ## Current Application
 
@@ -87,13 +87,13 @@ pnpm build
 pnpm start
 ```
 
-`pnpm check` runs Svelte and TypeScript diagnostics. `pnpm test` runs the Vitest suite. `pnpm build` creates the Node-server production build. `pnpm start` starts that server and requires `MONGODB_URI` and `MONGODB_DB` in `.env`.
+`pnpm check` runs Svelte and TypeScript diagnostics. `pnpm test` runs the Vitest suite. `pnpm build` creates the Node-server production build. `pnpm start` starts that server and requires `MONGODB_URI` and `MONGODB_DB` in `.env.local` or the host environment.
 
 ## MongoDB Initialization
 
 MongoDB collection scripts are stored in `scripts/mongodb/`. Each script creates or updates one collection with JSON Schema validation and indexes. The scripts do not contain database credentials.
 
-Using `mongosh` with the URI from `.env`, initialize every spec entity collection with:
+Using `mongosh` with the URI from `.env.local`, initialize every spec entity collection with:
 
 ```javascript
 load('scripts/mongodb/init-all.js')
