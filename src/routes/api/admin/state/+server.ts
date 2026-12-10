@@ -1,16 +1,18 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
+import { defaultSurveyId, toCentralAnswerDocument, toQuestionDocument } from '../../../../lib/server/admin-documents';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
 	const database = await getDatabase();
 
 	const questions = state.questions as Array<Record<string, unknown>>;
-	for (const question of questions) {
+	for (const [index, question] of questions.entries()) {
+		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
 		await database.collection('questions').updateOne(
 			{id: question.id},
-			{$set: {...question, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{$set: {...document, updatedAt: new Date()}, $setOnInsert: {surveyId: defaultSurveyId, createdAt: new Date()}},
 			{upsert: true}
 		);
 	}
@@ -26,7 +28,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 	for (const answer of state.answers as Array<Record<string, unknown>>) {
 		await database.collection('centralAnswers').updateOne(
 			{id: answer.id},
-			{$set: {id: answer.id, text: answer.text, active: answer.active, usedByQuestionIds: answer.usedBy ?? [], updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{$set: {...toCentralAnswerDocument(answer), updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
 			{upsert: true}
 		);
 	}

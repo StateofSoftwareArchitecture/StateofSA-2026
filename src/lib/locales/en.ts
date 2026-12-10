@@ -264,6 +264,7 @@ export const adminUi = {
 	importHelp: 'CSV columns: id, category, type, prompt, required, options. Separate option labels with |.',
 	importSuccess: 'CSV validated and added to the draft.',
 	importFailure: 'Import rejected. Fix every reported row and retry; no partial changes were applied.',
+	saveFailure: 'Changes could not be saved to the database. Try again.',
 	validate: 'Validate draft',
 	publish: 'Publish question configuration',
 	surveyLifecycle: 'Survey lifecycle',

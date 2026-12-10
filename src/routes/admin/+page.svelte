@@ -102,7 +102,7 @@
 	const selectedQuestion = $derived(adminState.questions.find((question) => question.id === selectedQuestionId));
 
 
-	async function persist() {
+	async function persist(): Promise<boolean> {
 		try {
 			const response = await fetch('/api/admin/state', {
 				method: 'PUT',
@@ -112,8 +112,10 @@
 			if (!response.ok) throw new Error('database save failed');
 			localChanges = true;
 			feedback = t.savedLocally;
+			return true;
 		} catch {
-			feedback = t.importFailure;
+			feedback = t.saveFailure;
+			return false;
 		}
 	}
 
@@ -305,7 +307,7 @@
 		feedback = t.surveyPublished;
 	}
 
-	function previewSurvey() {
+	async function previewSurvey() {
 		if (!validateAll()) return;
 		if (draft) {
 			const issues = validateQuestion(draft);
@@ -315,8 +317,8 @@
 			}
 			saveQuestionDraft();
 		}
-		persist();
-		window.location.assign('/survey?preview=1');
+		// The preview page reads drafts from the database, so the save must finish first.
+		if (await persist()) window.location.assign('/survey?preview=1');
 	}
 
 	function saveLaunchDate() {
