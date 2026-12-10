@@ -1,0 +1,41 @@
+<script lang="ts">
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	function formatAnswer(questionId: string): string {
+		const answer = data.responses[questionId];
+		if (!answer) return 'No response';
+		if (answer.status === 'skipped') return 'Skipped';
+
+		const question = data.questions.find((item) => item.id === questionId);
+		const options = question?.options ?? [];
+		const answerValue = Array.isArray(answer.value)
+			? answer.value.map((value) => options.find((option) => option.id === value)?.label ?? value).join(', ')
+			: options.find((option) => option.id === answer.value)?.label ?? String(answer.value ?? '');
+		const subOption = options.flatMap((option) => option.subOptions ?? []).find((option) => option.id === answer.subValue);
+		return [answerValue, subOption?.label, answer.detail].filter(Boolean).join(' · ') || 'No response';
+	}
+</script>
+
+<svelte:head>
+	<title>{data.surveyTitle} results — State of Software Architecture</title>
+	<meta name="description" content="Review your own completed survey responses." />
+</svelte:head>
+
+<section class="profile-page">
+	<a class="text-link" href="/profile">← Back to profile</a>
+	<div class="profile-heading">
+		<p class="eyebrow">Your completed survey</p>
+		<h1>{data.surveyTitle}</h1>
+		<p>Submitted <time datetime={data.submittedAt}>{new Date(data.submittedAt).toLocaleDateString()}</time></p>
+	</div>
+	<section class="profile-card" aria-label="Your survey responses">
+		{#each data.questions as question (question.id)}
+			<article class="result-answer">
+				<h2>{question.prompt || question.id}</h2>
+				<p>{formatAnswer(question.id)}</p>
+			</article>
+		{/each}
+	</section>
+</section>

@@ -38,6 +38,7 @@
 - Assumptions document that exact survey questions and result definitions remain external to this specification.
 - The final ratification date remains marked as TODO in the project constitution.
 - Account registration and MongoDB-backed account persistence are included as explicit feature requirements.
+- OAuth account creation, private participant profiles, completed-survey links, ownership checks, and permanent account deletion with submission anonymization are included as explicit requirements.
 - The latest stable SvelteKit release and MongoDB-backed persistence are explicitly requested implementation constraints.
 - The project visual palette is included with headings and text, primary and secondary surfaces, and hover state explicitly defined.
 - Two runtime boundaries, OAuth2 social authentication, role enforcement, and MongoDB-backed administration are included as explicit requirements.

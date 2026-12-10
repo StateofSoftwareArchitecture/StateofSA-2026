@@ -5,7 +5,7 @@ A survey platform for collecting and sharing a clear picture of software archite
 ## Product Experiences
 
 - **Public website**: Static home, about, and contact pages provide survey background, methodology, privacy information, sponsor recognition, and approved published findings.
-- **Participant survey**: The survey application presents the active published questionnaire, validates responses, supports review and submission, and provides an accessible, localized experience.
+- **Participant survey**: Social sign-in creates or retrieves a MongoDB-backed account. Participants can complete the active published questionnaire, review submissions, revisit completed surveys from their profile, and permanently delete their account.
 - **Administration**: Authorized administrators manage accounts and roles, configure survey questions and reusable answers, publish survey versions, and review or export results.
 
 The public website is informational. Survey participation and administration belong to the separate survey application.
@@ -20,17 +20,38 @@ Publishing makes a validated survey version available for participation during i
 
 The questionnaire supports directions, scale, single-select, multiselect, essay, short-text, numeric, and familiarity questions. Administrators can configure required questions, validation, ordering, branching, display and skip rules, response randomization, and reusable answer options. Participants can review their responses before submitting, and skipped items retain a distinct response status.
 
-The platform is intended to support OAuth2-compatible social sign-in, MongoDB-backed accounts and survey configuration, participant roles, administrator authorization, response recovery, privacy-preserving result aggregation, and authorized data exports. Public findings are approved content and are not live views of private submissions.
+The platform uses OAuth2-compatible social sign-in, MongoDB-backed accounts and survey configuration, participant roles, administrator authorization, response recovery, privacy-preserving result aggregation, and authorized data exports. Public findings are approved content and are not live views of private submissions.
 
 ## Localization and Accessibility
 
 User-facing content is designed for locale-based translation, including question text, validation, navigation, results, sponsor content, and accessibility labels. The specification calls for keyboard and screen-reader support, mobile layouts, locale-aware date and number formatting, and right-to-left language support.
 
-## Current Prototype
+## Authentication Configuration
 
-This repository runs SvelteKit with the Node adapter. Survey and admin route loads read MongoDB server-side, and survey submissions and admin mutations are sent to MongoDB-backed endpoints. The application database defaults to `stateofsa-2026-stg` and can be changed with `MONGODB_DB`.
+Configure at least one provider and the MongoDB connection in `.env`:
 
-OAuth sign-in and server-enforced authorization are not yet connected. The local routes must not be used as a security boundary for sensitive drafts or participant data until authentication and role enforcement are implemented.
+```dotenv
+MONGODB_URI=
+MONGODB_DB=stateofsa-2026-stg
+AUTH_BASE_URL=http://localhost:5173
+OAUTH_GOOGLE_CLIENT_ID=
+OAUTH_GOOGLE_CLIENT_SECRET=
+OAUTH_LINKEDIN_CLIENT_ID=
+OAUTH_LINKEDIN_CLIENT_SECRET=
+issuer_base_url=https://your-tenant.auth0.com/
+client_id=
+secret=
+base_url=http://localhost:5173
+port=5173
+```
+
+Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
+
+## Current Application
+
+This repository runs SvelteKit with the Node adapter. Survey, profile, and admin route loads read MongoDB server-side; survey submissions and admin mutations are sent to MongoDB-backed endpoints. The application database defaults to `stateofsa-2026-stg` and can be changed with `MONGODB_DB`. Sign-in sessions are stored in MongoDB and protected routes enforce participant or administrator access on the server.
+
+Permanent profile deletion removes the account, linked social identities, and active sessions. Completed survey responses are retained with their account association removed.
 
 The full product requirements are documented in [specs/001-survey-platform/spec.md](specs/001-survey-platform/spec.md).
 
@@ -39,9 +60,12 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 - `/` — Public home page
 - `/about` — Survey background and methodology
 - `/contact` — Contact information
-- `/survey` — Participant entry point; closed until a survey is published and open
-- `/survey?preview=1` — Local draft-preview mode
-- `/admin` — Local administration prototype
+- `/login` — Social sign-in
+- `/profile` — Account details and completed survey history
+- `/profile/results/<id>` — A participant's own completed survey responses
+- `/survey` — Authenticated participant entry point; closed until a survey is published and open
+- `/survey?preview=1` — Administrator-only draft preview
+- `/admin` — Administrator-only portal
 
 ## Development
 
@@ -75,4 +99,4 @@ Using `mongosh` with the URI from `.env`, initialize every spec entity collectio
 load('scripts/mongodb/init-all.js')
 ```
 
-The initialization includes `centralAnswers` for the reusable answer store described by the specification. The `roles` collection is also seeded with `participant` and `admin` records.
+The initialization includes `authSessions` for revocable sign-in sessions, `centralAnswers` for the reusable answer store, and the `roles` collection seeded with `participant` and `admin` records.
