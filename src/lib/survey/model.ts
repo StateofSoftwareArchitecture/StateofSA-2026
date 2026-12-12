@@ -254,6 +254,15 @@ function detailFor(question: SurveyQuestion, value: Answer['value'], detail: str
 	return question.options?.some((option) => option.hasDetail && selected.includes(option.id)) ? detail : undefined;
 }
 
+export const detailMaxLength = 120;
+
+// A detail only belongs to the answer while an option that asks for one is selected.
+function detailFor(question: SurveyQuestion, value: Answer['value'], detail: string | undefined): string | undefined {
+	if (!detail?.trim()) return undefined;
+	const selected = Array.isArray(value) ? value : [value];
+	return question.options?.some((option) => option.hasDetail && selected.includes(option.id)) ? detail : undefined;
+}
+
 export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answer {
 	if (answer.status === 'skipped') return { status: 'skipped' };
 	if (question.type === 'currency') {

@@ -175,6 +175,7 @@ import {
 
 
 	const persistQueue = createSaveQueue(async () => {
+	const persist = createSaveQueue(async () => {
 		try {
 			const response = await fetch('/api/admin/state', {
 				method: 'PUT',
