@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
-import { defaultSurveyId, toCentralAnswerDocument, toQuestionDocument } from '../../../../lib/server/admin-documents';
+import { defaultSurveyId, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
@@ -35,16 +35,19 @@ export const PUT: RequestHandler = async ({ request }) => {
 	}
 
 	if (typeof state.surveyPublished === 'boolean') {
+		const publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
+			? toPublishedQuestionDocuments(state.publishedQuestions as Array<Record<string, unknown>>)
+			: [];
 		await database.collection('surveys').updateOne(
-			{ id: 'main-survey' },
-			{$set: {id: 'main-survey', title: {EN: 'State of Software Architecture Survey'}, status: state.surveyPublished ? 'published' : 'draft', expectedLaunchDate: state.expectedLaunchDate || null, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{ id: defaultSurveyId },
+			{$set: {id: defaultSurveyId, title: {EN: 'State of Software Architecture Survey'}, status: state.surveyPublished ? 'published' : 'draft', expectedLaunchDate: state.expectedLaunchDate || null, publishedQuestions, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
 			{upsert: true}
 		);
 	}
 
 	await database.collection('answerLocks').updateOne(
-		{surveyId: 'main-survey'},
-		{$set: {surveyId: 'main-survey', locked: Boolean(state.locked), lockedAt: new Date(), updatedAt: new Date()}},
+		{surveyId: defaultSurveyId},
+		{$set: {surveyId: defaultSurveyId, locked: Boolean(state.locked), lockedAt: new Date(), updatedAt: new Date()}},
 		{upsert: true}
 	);
 
