@@ -32,6 +32,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.toArray();
 	const questions = questionDocuments.map((question) => ({
 		id: String(question.id),
+		category: String(question.category ?? ''),
+		type: question.type as SurveyQuestion['type'],
 		prompt: localizedText(question.prompt),
 		options: Array.isArray(question.options) ? question.options : []
 	}));
@@ -43,7 +45,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	return {
 		surveyTitle: localizedText(survey?.title) || 'Survey',
 		submittedAt: submission.submittedAt instanceof Date ? submission.submittedAt.toISOString() : String(submission.submittedAt),
-		questions: questions as Pick<SurveyQuestion, 'id' | 'prompt' | 'options'>[],
+		questions: questions as SurveyQuestion[],
 		responses
 	};
 };
