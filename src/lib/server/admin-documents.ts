@@ -1,4 +1,15 @@
 export const defaultSurveyId = 'main-survey';
+const publishedQuestionStatus = 'published' as const;
+export function toPublishedQuestionDocuments(questions: Array<Record<string, unknown>>): Record<string, unknown>[] {
+	return questions
+		.filter((question) => question.status !== 'retired')
+		.map((question, displayPosition) => ({
+			...toQuestionDocument({ ...question, surveyId: defaultSurveyId, status: publishedQuestionStatus }, displayPosition),
+			surveyId: defaultSurveyId,
+			status: publishedQuestionStatus
+		}));
+}
+
 
 export function localizedText(value: unknown): string {
 	if (value && typeof value === 'object') return String((value as Record<string, unknown>).EN ?? '');
