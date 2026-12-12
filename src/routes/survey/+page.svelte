@@ -2,8 +2,12 @@
 	import { untrack } from 'svelte';
 	import { surveySections, surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
+	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
+	import { currencyAmountMaxLength } from '../../lib/survey/currencies';
 	import {
 		applyAnswer,
+		describeAnswer,
+		detailMaxLength,
 		getVisibleQuestions,
 		normalizeMultiSelection,
 		validatePage,
@@ -128,7 +132,7 @@
 		const question = activeQuestions.find((item) => item.id === questionId);
 		if (
 			question &&
-			['shortText', 'numeric', 'essay'].includes(question.type) &&
+			['shortText', 'numeric', 'essay', 'dropdown'].includes(question.type) &&
 			answer.status === 'answered' &&
 			String(answer.value ?? '').trim() === ''
 		) {
@@ -186,8 +190,29 @@
 		updateAnswer(question.id, { status: 'answered', value: normalized, detail });
 	}
 
-	function changeMultiDetail(question: SurveyQuestion, detail: string) {
-		updateAnswer(question.id, { status: 'answered', value: selectedValues(question), detail });
+	function changeCurrency(question: SurveyQuestion, patch: { code?: string; amount?: string }) {
+		const existing = answers[question.id];
+		const code = patch.code ?? String(existing?.value ?? '');
+		const amount = patch.amount ?? existing?.amount ?? '';
+		if (!code && !amount.trim()) {
+			const next = { ...answers };
+			delete next[question.id];
+			answers = next;
+			return;
+		}
+		updateAnswer(question.id, { status: 'answered', value: code, amount });
+	}
+
+	function selectedOptionWithDetail(question: SurveyQuestion): SurveyOption | undefined {
+		const value = answers[question.id]?.value;
+		const selectedIds = Array.isArray(value) ? value : [value];
+		return question.options?.find((option) => option.hasDetail && selectedIds.includes(option.id));
+	}
+
+	function changeDetail(question: SurveyQuestion, detail: string) {
+		const existing = answers[question.id];
+		if (existing?.value === undefined) return;
+		updateAnswer(question.id, { status: 'answered', value: existing.value, detail });
 	}
 
 	function updateFamiliarity(question: SurveyQuestion, optionId: string) {
@@ -317,6 +342,8 @@
 		if (!answer) return t.noResponse;
 		if (answer.status === 'skipped') return t.statusSkipped;
 		const value = answer.value;
+		const described = describeAnswer(question, answer);
+		if (described) return described;
 		let label: string;
 		if (Array.isArray(value)) {
 			label = value.map((id) => question.options?.find((option) => option.id === id)?.label ?? id).join(', ');
@@ -347,6 +374,11 @@
 </svelte:head>
 
 <svelte:window onscroll={updateScrollPosition} onbeforeunload={handleExit} />
+
+{#snippet detailInput(question: SurveyQuestion)}
+	<label class="detail-label" for={`${question.id}-detail`}>{t.detailLabel}</label>
+	<input class="text-input detail-input" id={`${question.id}-detail`} maxlength={detailMaxLength} value={answers[question.id]?.detail ?? ''} oninput={(event) => changeDetail(question, event.currentTarget.value)} />
+{/snippet}
 
 <section class="survey-shell" aria-label={t.mainLandmark}>
 	<div class="survey-topline">
@@ -437,8 +469,18 @@
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
 											<span class="custom-radio"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">↗</span>
 										</label>
+										{#if option.hasDetail && answers[question.id]?.value === option.id}
+											{@render detailInput(question)}
+										{/if}
 									{/each}
 								</fieldset>
+							{:else if question.type === 'dropdown'}
+								<label class="sr-only" for={question.id}>{question.prompt}</label>
+								<select class="text-input select-input" id={question.id} value={String(answers[question.id]?.value ?? '')} onchange={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })}>
+									<option value="">{t.dropdownPlaceholder}</option>
+									{#each question.options ?? [] as option (option.id)}<option value={option.id}>{option.label}</option>{/each}
+								</select>
+								{#if selectedOptionWithDetail(question)}{@render detailInput(question)}{/if}
 							{:else if question.type === 'multi'}
 								<p class="control-hint">{t.multiHint.replace('{max}', String(question.max ?? 99))}</p>
 								<fieldset class="choice-list"><legend class="sr-only">{question.prompt}</legend>
@@ -448,8 +490,7 @@
 											<span class="custom-check" aria-hidden="true"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">+</span>
 										</label>
 										{#if option.hasDetail && selected(question, option)}
-											<label class="detail-label" for={`${question.id}-detail`}>{t.detailLabel}</label>
-											<input class="text-input detail-input" id={`${question.id}-detail`} maxlength="120" value={answers[question.id]?.detail ?? ''} oninput={(event) => changeMultiDetail(question, event.currentTarget.value)} />
+											{@render detailInput(question)}
 										{/if}
 									{/each}
 								</fieldset>
@@ -487,6 +528,13 @@
 								<label class="sr-only" for={question.id}>{question.prompt}</label>
 								<textarea class="text-input essay-input" id={question.id} maxlength={question.maxLength} placeholder={t.textPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })}></textarea>
 								<div class="input-footer">{t.textLength.replace('{max}', String(question.maxLength ?? 1000))}</div>
+							{:else if question.type === 'currency'}
+								<p class="control-hint">{t.currencyHint}</p>
+								<div class="currency-row">
+									<CurrencySelect id={`${question.id}-currency`} value={String(answers[question.id]?.value ?? '')} labels={{ placeholder: t.currencyPlaceholder, noMatches: t.currencyNoMatches, clear: t.currencyClear }} onselect={(code) => changeCurrency(question, { code })} />
+									<label class="sr-only" for={`${question.id}-amount`}>{t.currencyAmountLabel}</label>
+									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
+								</div>
 							{:else if question.type === 'numeric'}
 								<label class="sr-only" for={question.id}>{question.prompt}</label>
 								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
@@ -561,7 +609,7 @@
 	.control-hint { color: #c5c6c7; font-size: 12px; margin: 24px 0 10px; }.inline-message { color: #66fcf1; font-size: 12px; }.detail-label { display: block; margin: 12px 0 6px 48px; font-size: 12px; }.detail-input { margin-left: 48px; width: calc(100% - 48px) !important; }
 	.scale-fieldset { margin-top: 32px; }.scale-labels { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 12px; }.scale-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }.scale-choice { cursor: pointer; }.scale-choice span { border: 1px solid rgba(197,198,199,.2); min-height: 54px; display: grid; place-items: center; color: #fff; }.scale-choice input:checked + span { background: #66fcf1; color: #0b0c10; border-color: #66fcf1; }.scale-choice input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 3px; }
 	.familiarity-option { border-bottom: 1px solid rgba(197,198,199,.15); padding-bottom: 10px; }.familiarity-option .choice-row { border: 0; }.sub-answer-list { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px 47px; }.sub-answer { position: relative; cursor: pointer; border: 1px solid rgba(197,198,199,.22); padding: 7px 12px; font-size: 12px; }.sub-answer input:checked + span { color: #66fcf1; }.sub-answer:has(input:checked) { border-color: #45a29e; }.sub-answer input:focus-visible + span { outline: 2px solid #66fcf1; }
-	.text-input { display: block; width: 100%; min-height: 52px; border: 1px solid rgba(197,198,199,.24); background: #0b0c10; color: #fff; padding: 13px 15px; margin-top: 26px; }.text-input:focus { border-color: #66fcf1; outline: 2px solid rgba(102,252,241,.22); }.essay-input { min-height: 160px; resize: vertical; }.number-input { max-width: 220px; }.input-footer { text-align: right; font-size: 10px; margin-top: 7px; }.directions-box { display: flex; gap: 14px; align-items: flex-start; margin-top: 26px; border-left: 2px solid #66fcf1; padding: 14px 18px; background: rgba(11,12,16,.45); }.directions-box > span { border: 1px solid #66fcf1; width: 20px; height: 20px; text-align: center; color: #66fcf1; font-size: 12px; }.directions-box p { margin: 0; font-size: 13px; }.skipped-notice { padding: 18px; margin-top: 24px; border: 1px dashed rgba(197,198,199,.32); font-size: 13px; }
+	.text-input { display: block; width: 100%; min-height: 52px; border: 1px solid rgba(197,198,199,.24); background: #0b0c10; color: #fff; padding: 13px 15px; margin-top: 26px; }.text-input:focus { border-color: #66fcf1; outline: 2px solid rgba(102,252,241,.22); }.essay-input { min-height: 160px; resize: vertical; }.number-input { max-width: 220px; }.select-input { max-width: 460px; }.currency-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; align-items: flex-start; }.currency-amount { flex: 0 1 220px; margin-top: 0; }.input-footer { text-align: right; font-size: 10px; margin-top: 7px; }.directions-box { display: flex; gap: 14px; align-items: flex-start; margin-top: 26px; border-left: 2px solid #66fcf1; padding: 14px 18px; background: rgba(11,12,16,.45); }.directions-box > span { border: 1px solid #66fcf1; width: 20px; height: 20px; text-align: center; color: #66fcf1; font-size: 12px; }.directions-box p { margin: 0; font-size: 13px; }.skipped-notice { padding: 18px; margin-top: 24px; border: 1px dashed rgba(197,198,199,.32); font-size: 13px; }
 	.question-card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 14px; border-top: 1px solid rgba(197,198,199,.12); }.answer-state { color: #66fcf1; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }.skip-button { background: none; border: 0; padding: 8px 0; color: #c5c6c7; cursor: pointer; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }.validation-summary { border-left: 3px solid #ef9b8d; background: rgba(239,155,141,.08); padding: 14px 18px; margin-bottom: 18px; display: grid; gap: 4px; }.validation-summary strong { color: #fff; }.validation-summary span { font-size: 12px; }
 	.survey-controls { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 16px; margin-top: 24px; padding: 16px 20px; background: rgba(11,12,16,.96); border: 1px solid rgba(197,198,199,.16); z-index: 4; }.survey-controls > span { text-align: center; font-size: 11px; }.survey-controls .button { justify-self: end; min-width: 150px; }.survey-controls .quiet-button { justify-self: start; }
 	.review-screen, .completion-screen { max-width: 920px; margin: 0 auto; padding: clamp(48px, 8vw, 100px) 0; }.review-intro { max-width: 620px; font-size: 16px; margin-bottom: 40px; }.review-section { border-top: 1px solid rgba(197,198,199,.2); padding: 24px 0; }.review-section-head { display: flex; justify-content: space-between; align-items: center; }.review-section-head h2 { color: #fff; font-size: 27px; margin: 7px 0 18px; }.text-action { background: none; border: 0; color: #66fcf1; cursor: pointer; font-weight: 700; }.review-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; border-top: 1px solid rgba(197,198,199,.1); padding: 16px 0; }.review-answer p { margin: 0; font-size: 13px; }.review-answer strong { color: #fff; font-size: 13px; font-weight: 600; }.review-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 36px; }.review-screen > .prototype-notice { border-top: 1px solid rgba(197,198,199,.16); margin-top: 36px; padding-top: 18px; }

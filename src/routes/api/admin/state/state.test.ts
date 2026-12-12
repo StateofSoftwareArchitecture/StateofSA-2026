@@ -70,12 +70,25 @@ function validate(value: unknown, schema: Schema, path: string): string[] {
 	return errors;
 }
 
+// Unique indexes from scripts/mongodb. MongoDB retries an upsert that loses an insert race only when the filter covers every key of the unique index.
+const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], accounts: ['id'], centralAnswers: ['id'] };
+
 vi.mock('../../../../lib/server/mongodb', () => ({
 	getDatabase: async () => ({
 		collection: (name: string) => ({
 			updateOne: async (filter: Record<string, unknown>, update: { $set?: Record<string, unknown>; $setOnInsert?: Record<string, unknown> }) => {
 				const stored = documents.get(name) ?? [];
-				const existing = stored.find((document) => Object.entries(filter).every(([key, value]) => document[key] === value));
+				documents.set(name, stored);
+				const find = () => stored.find((document) => Object.entries(filter).every(([key, value]) => document[key] === value));
+				let existing = find();
+				// Yield between the lookup and the insert so concurrent saves can interleave like real requests.
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				const keys = uniqueKeys[name] ?? [];
+				const duplicate = stored.find((document) => keys.length && keys.every((key) => document[key] === (existing ?? { ...filter, ...update.$setOnInsert })[key]));
+				if (!existing && duplicate) {
+					if (!keys.every((key) => key in filter)) throw new Error(`E11000 duplicate key error collection: ${name}`);
+					existing = find();
+				}
 				const next = existing ?? { ...filter, ...update.$setOnInsert };
 				Object.assign(next, update.$set);
 				const schema = validators.get(name);
@@ -134,6 +147,32 @@ describe('PUT /api/admin/state against the real collection validators', () => {
 		expect(response.status).toBe(200);
 		expect(documents.get('questions')).toHaveLength(2);
 		expect(documents.get('centralAnswers')?.[0]).toMatchObject({ text: { EN: 'Architect' }, usedByQuestionIds: ['q-1'] });
+	});
+
+	it('saves a currency question', async () => {
+		const response = await save(adminState({ questions: [{ id: 'salary', category: 'Context', type: 'currency', prompt: 'Salary', required: false, page: 0, status: 'draft' }] }));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({ id: 'salary', type: 'currency' });
+	});
+
+	it('saves a dropdown question', async () => {
+		const dropdown = { id: 'country', category: 'Context', type: 'dropdown', prompt: 'Country', required: true, page: 0, status: 'draft', options: [{ id: 'ca', label: 'Canada' }] };
+
+		const response = await save(adminState({ questions: [dropdown] }));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({ id: 'country', type: 'dropdown' });
+	});
+
+	it('saves overlapping requests made after adding two draft questions in a row', async () => {
+		const first = { id: 'item-1', category: 'New section', type: 'shortText', prompt: '', required: false, page: 0, status: 'draft' };
+		const second = { ...first, id: 'item-2', page: 1 };
+
+		const responses = await Promise.all([save(adminState({ questions: [first] })), save(adminState({ questions: [first, second] }))]);
+
+		expect(responses.map((response) => response.status)).toEqual([200, 200]);
+		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1', 'item-2']);
 	});
 
 	it('keeps the original survey and creation data when an existing question is saved again', async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
+	import { describeAnswer } from '../../../../lib/survey/model';
 
 	let { data }: PageProps = $props();
 
@@ -9,6 +10,8 @@
 		if (answer.status === 'skipped') return 'Skipped';
 
 		const question = data.questions.find((item) => item.id === questionId);
+		const described = question ? describeAnswer(question, answer) : undefined;
+		if (described) return described;
 		const options = question?.options ?? [];
 		const answerValue = Array.isArray(answer.value)
 			? answer.value.map((value) => options.find((option) => option.id === value)?.label ?? value).join(', ')

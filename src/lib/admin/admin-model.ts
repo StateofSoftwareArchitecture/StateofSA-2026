@@ -53,7 +53,7 @@ export function updateQuestion(
 export function validateQuestion(question: SurveyQuestion): string[] {
 	const errors: string[] = [];
 	if (!question.prompt.trim()) errors.push('prompt');
-	if (['single', 'multi', 'familiarity'].includes(question.type) && (!question.options || question.options.length === 0)) {
+	if (['single', 'multi', 'familiarity', 'dropdown'].includes(question.type) && (!question.options || question.options.length === 0)) {
 		errors.push('options');
 	}
 	if (question.type === 'scale' && (question.min ?? 1) >= (question.max ?? 5)) errors.push('scale-range');
@@ -62,6 +62,8 @@ export function validateQuestion(question: SurveyQuestion): string[] {
 	const optionIds = question.options?.map((option) => option.id) ?? [];
 	if (new Set(optionIds).size !== optionIds.length) errors.push('duplicate-option-id');
 	if (question.options?.some((option) => !option.label.trim())) errors.push('empty-option');
+	// An answer stores a single detail value, so only one option can collect it.
+	if ((question.options?.filter((option) => option.hasDetail).length ?? 0) > 1) errors.push('multiple-detail-options');
 	return errors;
 }
 
