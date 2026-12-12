@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
-import { defaultSurveyId, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
+import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
@@ -40,7 +40,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 			: [];
 		await database.collection('surveys').updateOne(
 			{ id: defaultSurveyId },
-			{$set: {id: defaultSurveyId, title: {EN: 'State of Software Architecture Survey'}, status: state.surveyPublished ? 'published' : 'draft', expectedLaunchDate: state.expectedLaunchDate || null, publishedQuestions, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{$set: {id: defaultSurveyId, title: {EN: defaultSurveyTitle}, status: state.surveyPublished ? surveyStatuses.published : surveyStatuses.draft, expectedLaunchDate: state.expectedLaunchDate || null, publishedQuestions, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
 			{upsert: true}
 		);
 	}
