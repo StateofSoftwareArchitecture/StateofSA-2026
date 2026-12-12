@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
-import { defaultSurveyId } from '../../lib/server/admin-documents';
+import { defaultSurveyId, publishedQuestionStatus, publishedSurveyStatuses } from '../../lib/server/admin-documents';
 
 export const prerender = false;
 
@@ -37,7 +37,7 @@ export const load: PageServerLoad = async () => {
 				active: answer.active !== false, usedBy: (answer.usedByQuestionIds as string[] | undefined) ?? []
 			})),
 			locked: Boolean(lock?.locked),
-			surveyPublished: Boolean(survey && ['published', 'active'].includes(String(survey.status))),
+			surveyPublished: Boolean(survey && publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number])),
 			expectedLaunchDate: typeof survey?.expectedLaunchDate === 'string' ? survey.expectedLaunchDate : survey?.expectedLaunchDate instanceof Date ? survey.expectedLaunchDate.toISOString().slice(0, 10) : '',
 			publishedQuestions: publishedQuestionDocuments.map((question) => ({
 				id: String(question.id), category: String(question.category ?? ''), type: question.type,
@@ -45,7 +45,7 @@ export const load: PageServerLoad = async () => {
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
 				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
-				page: question.page, showWhen: question.showWhen, status: 'published'
+				page: question.page, showWhen: question.showWhen, status: publishedQuestionStatus
 			}))
 		}
 	};
