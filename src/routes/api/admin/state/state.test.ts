@@ -142,10 +142,22 @@ describe('PUT /api/admin/state against the real collection validators', () => {
 		};
 		const answers = [{ id: 'a1', text: 'Architect', active: true, usedBy: ['q-1'] }];
 
-		const response = await save(adminState({ questions: [question, { ...question, id: 'q-2', description: undefined }], answers, surveyPublished: true, expectedLaunchDate: '2027-01-15', locked: true }));
+		const response = await save(adminState({
+			questions: [question, { ...question, id: 'q-2', description: undefined }],
+			answers,
+			surveyPublished: true,
+			publishedQuestions: [question],
+			expectedLaunchDate: '2027-01-15',
+			locked: true
+		}));
 
 		expect(response.status).toBe(200);
 		expect(documents.get('questions')).toHaveLength(2);
+		expect(documents.get('surveys')?.[0]).toMatchObject({
+			id: 'main-survey',
+			status: 'published',
+			publishedQuestions: [{ id: 'q-1', prompt: { EN: 'What is your role?' }, status: 'published', surveyId: 'main-survey' }]
+		});
 		expect(documents.get('centralAnswers')?.[0]).toMatchObject({ text: { EN: 'Architect' }, usedByQuestionIds: ['q-1'] });
 	});
 
