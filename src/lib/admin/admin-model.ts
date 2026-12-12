@@ -50,6 +50,44 @@ export function updateQuestion(
 	return { question: { ...question, ...patch, id: question.id } };
 }
 
+export function createSampleQuestions(actionId: string, firstPage: number): SurveyQuestion[] {
+	return [
+		{
+			id: `sample-${actionId}-short-text`,
+			category: 'Sample questions',
+			type: 'shortText',
+			prompt: 'What is one architecture decision your team is revisiting?',
+			required: true,
+			page: firstPage
+		},
+		{
+			id: `sample-${actionId}-single-choice`,
+			category: 'Sample questions',
+			type: 'single',
+			prompt: 'Which architecture style best describes your primary system?',
+			required: true,
+			options: [
+				{ id: `sample-${actionId}-modular-monolith`, label: 'Modular monolith' },
+				{ id: `sample-${actionId}-services`, label: 'Distributed services' },
+				{ id: `sample-${actionId}-other`, label: 'Something else' }
+			],
+			page: firstPage + 1
+		},
+		{
+			id: `sample-${actionId}-scale`,
+			category: 'Sample questions',
+			type: 'scale',
+			prompt: 'How confident are you in your current architecture direction?',
+			required: true,
+			min: 1,
+			max: 5,
+			minLabel: 'Not confident',
+			maxLabel: 'Very confident',
+			page: firstPage + 2
+		}
+	];
+}
+
 export function validateQuestion(question: SurveyQuestion): string[] {
 	const errors: string[] = [];
 	if (!question.prompt.trim()) errors.push('prompt');
