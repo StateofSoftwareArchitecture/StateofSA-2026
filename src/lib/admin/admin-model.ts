@@ -56,6 +56,7 @@ const sampleShortTextType = 'shortText' as const;
 const sampleSingleChoiceType = 'single' as const;
 const sampleScaleType = 'scale' as const;
 const sampleQuestionPageStep = 1;
+const sampleScalePageOffset = 2;
 const sampleScaleMinimum = 1;
 const sampleScaleMaximum = 5;
 const sampleShortTextPrompt = 'What is one architecture decision your team is revisiting?';
@@ -106,7 +107,7 @@ export function createSampleQuestions(actionId: string, firstPage: number): Surv
 			max: sampleScaleMaximum,
 			minLabel: sampleScaleMinimumLabel,
 			maxLabel: sampleScaleMaximumLabel,
-			page: firstPage + sampleQuestionPageStep * 2
+			page: firstPage + sampleScalePageOffset
 		}
 	];
 }
