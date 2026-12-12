@@ -405,6 +405,7 @@
 				<p class="intro-summary">{t.introSummary}</p>
 				<div class="intro-facts"><span>◷ {t.introTime}</span><span>{t.introQuestions}</span></div>
 				<button class="button primary" type="button" onclick={startDemo}>{routeMode === 'preview' ? t.previewDraftAction : hasSavedDemo ? t.resumeDemo : t.startDemo} <span aria-hidden="true">→</span></button>
+				{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
 			</div>
 			<aside class="intro-privacy">
 				<p class="eyebrow">{t.introPrivacyTitle}</p>
@@ -553,6 +554,7 @@
 				</div>
 				<div class="survey-controls">
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
+					{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
 					<span>{t.sectionProgress.replace('{done}', String(sectionProgress[currentPage].done)).replace('{total}', String(sectionProgress[currentPage].total))}</span>
 					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
