@@ -2,6 +2,8 @@ import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
 import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
+import { defaultSurveyId } from '../../lib/server/admin-documents';
+import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
 import type { SurveyQuestion } from '../../lib/survey/model';
 
 export const prerender = false;
@@ -34,13 +36,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const database = await getDatabase();
 	if (preview) {
-		const documents = await database.collection('questions').find({ status: { $ne: 'retired' } }).sort({ page: 1, displayPosition: 1 }).toArray();
+		const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: 'retired' } }).sort({ page: 1, displayPosition: 1 }).toArray();
 		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
 	}
 
-	const survey = await database.collection('surveys').findOne({ status: { $in: ['published', 'active'] } }, { sort: { updatedAt: -1 } });
+	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: ['published', 'active'] } });
 	if (!survey) {
-		const forthcoming = await database.collection('surveys').findOne({ status: { $in: ['draft', 'forthcoming'] } }, { sort: { updatedAt: -1 } });
+		const forthcoming = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: ['draft', 'forthcoming'] } });
 		return {
 			routeMode: 'waiting' as const,
 			expectedLaunchDate: typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '',
@@ -63,6 +65,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		};
 	}
 
-	const documents = await database.collection('questions').find({ status: 'published', surveyId: String(survey.id) }).sort({ page: 1, displayPosition: 1 }).toArray();
+	const surveyDocument = survey as Record<string, unknown>;
+	const fallbackDocuments = Array.isArray(surveyDocument.publishedQuestions)
+		? []
+		: await database.collection('questions').find({ surveyId: defaultSurveyId, status: 'published' }).sort({ page: 1, displayPosition: 1 }).toArray();
+	const documents = selectPublishedQuestionDocuments(surveyDocument, fallbackDocuments);
 	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
 };
