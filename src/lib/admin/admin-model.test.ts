@@ -30,6 +30,8 @@ describe('admin question model', () => {
 	it('validates required prompt and response configuration', () => {
 		expect(validateQuestion({ id: 'bad', category: 'Practice', type: 'single', prompt: ' ', required: true, options: [] })).toEqual(['prompt', 'options']);
 		expect(validateQuestion({ id: 'scale', category: 'Practice', type: 'scale', prompt: 'Confidence', min: 5, max: 1 })).toEqual(['scale-range']);
+		expect(validateQuestion({ id: 'country', category: 'Context', type: 'dropdown', prompt: 'Country', options: [] })).toEqual(['options']);
+		expect(validateQuestion({ id: 'industry', category: 'Context', type: 'single', prompt: 'Industry', options: [{ id: 'a', label: 'Other', hasDetail: true }, { id: 'b', label: 'Another', hasDetail: true }] })).toEqual(['multiple-detail-options']);
 	});
 
 	it('assigns a central answer without changing the persistent option ID', () => {
