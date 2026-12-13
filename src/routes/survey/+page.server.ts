@@ -26,6 +26,7 @@ function toQuestion(document: Record<string, unknown>): SurveyQuestion & { statu
 		numericOnly: document.numericOnly as boolean | undefined,
 		page: document.page as number | undefined,
 		showWhen: document.showWhen as SurveyQuestion['showWhen'],
+		skipWhen: document.skipWhen as SurveyQuestion['skipWhen'],
 		status: document.status as string | undefined
 	};
 }
