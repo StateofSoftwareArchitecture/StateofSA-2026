@@ -44,6 +44,19 @@
 		{/if}
 	</section>
 
+	<section class="profile-card" aria-labelledby="notification-preferences">
+		<h2 id="notification-preferences">Email notifications</h2>
+		<p>OAuth email verification does not subscribe you to messages. Choose whether to receive a notice when a survey opens.</p>
+		<form method="POST" action="?/notifications">
+			<label class="confirm-delete">
+				<input type="checkbox" name="notificationOptIn" checked={data.notificationOptIn} />
+				Email me about newly published surveys
+			</label>
+			<button class="button secondary" type="submit">Save notification preference</button>
+		</form>
+		{#if form?.notificationSaved}<p role="status">Notification preference saved.</p>{/if}
+	</section>
+
 	<section class="profile-card delete-profile-card" aria-labelledby="delete-profile">
 		<h2 id="delete-profile">Delete profile permanently</h2>
 		<p>Deleting your profile removes your account, sign-in identities, and active sessions. Completed survey responses are retained without a link to your profile.</p>
