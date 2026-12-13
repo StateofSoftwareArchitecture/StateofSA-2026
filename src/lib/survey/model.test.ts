@@ -1,5 +1,164 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswer, describeAnswer, getVisibleQuestions, isPageComplete, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+import { applyAnswer, describeAnswer, getVisibleQuestions, isPageComplete, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+
+describe('display rules', () => {
+	const branchingQuestions: SurveyQuestion[] = [
+		{
+			id: 'role',
+			category: 'Context',
+			type: 'single',
+			prompt: 'Role',
+			options: [{ id: 'architect', label: 'Architect' }, { id: 'developer', label: 'Developer' }]
+		},
+		{
+			id: 'practices',
+			category: 'Practice',
+			type: 'multi',
+			prompt: 'Practices',
+			options: [{ id: 'reviews', label: 'Reviews' }, { id: 'testing', label: 'Testing' }, { id: 'docs', label: 'Docs' }]
+		},
+		{
+			id: 'follow-up',
+			category: 'Practice',
+			type: 'shortText',
+			prompt: 'Follow up',
+			showWhen: {
+				mode: 'all',
+				conditions: [
+					{ questionId: 'role', optionId: 'architect', operator: 'selected' },
+					{ questionId: 'practices', operator: 'count-at-least', count: 2 }
+				]
+			}
+		},
+		{
+			id: 'other-follow-up',
+			category: 'Practice',
+			type: 'shortText',
+			prompt: 'Other follow up',
+			showWhen: {
+				mode: 'any',
+				conditions: [
+					{ questionId: 'role', optionId: 'developer', operator: 'selected' },
+					{ questionId: 'practices', optionId: 'docs', operator: 'selected' }
+				]
+			}
+		}
+	];
+
+	it('evaluates all and any conditions, including multiselect counts', () => {
+		const answers: AnswerMap = {
+			role: { status: 'answered', value: 'architect' },
+			practices: { status: 'answered', value: ['reviews', 'testing'] }
+		};
+
+		expect(getVisibleQuestions(branchingQuestions, answers).map((question) => question.id)).toEqual([
+			'role',
+			'practices',
+			'follow-up'
+		]);
+
+		expect(getVisibleQuestions(branchingQuestions, {
+			role: { status: 'answered', value: 'developer' },
+			practices: { status: 'answered', value: [] }
+		}).map((question) => question.id)).toEqual(['role', 'practices', 'other-follow-up']);
+	});
+
+	it('supports not-selected conditions and removes hidden answers', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'role', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'architect', label: 'Architect' }] },
+			{
+				id: 'follow-up',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Follow up',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'role', optionId: 'architect', operator: 'not-selected' }] }
+			}
+		];
+		const answers: AnswerMap = {
+			role: { status: 'answered', value: 'architect' },
+			'follow-up': { status: 'answered', value: 'stale' }
+		};
+
+		expect(getVisibleQuestions(questions, answers).map((question) => question.id)).toEqual(['role']);
+		expect(applyAnswer(questions, answers, 'role', { status: 'answered', value: 'architect' })).toEqual({
+			role: { status: 'answered', value: 'architect' }
+		});
+	});
+
+	it('does not evaluate a rule against a future question', () => {
+		const questions: SurveyQuestion[] = [
+			{
+				id: 'follow-up',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Follow up',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'later', optionId: 'yes', operator: 'selected' }] }
+			},
+			{ id: 'later', category: 'Context', type: 'single', prompt: 'Later', options: [{ id: 'yes', label: 'Yes' }] }
+		];
+
+		expect(getVisibleQuestions(questions, { later: { status: 'answered', value: 'yes' } }).map((question) => question.id)).toEqual(['later']);
+	});
+
+	it('hides a question when its skip rule matches and cleans its answer', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'skip', label: 'Skip' }, { id: 'keep', label: 'Keep' }] },
+			{
+				id: 'follow-up',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Follow up',
+				skipWhen: { mode: 'all', conditions: [{ questionId: 'root', optionId: 'skip', operator: 'selected' }] }
+			}
+		];
+		const answers: AnswerMap = {
+			root: { status: 'answered', value: 'skip' },
+			'follow-up': { status: 'answered', value: 'stale' }
+		};
+
+		expect(getVisibleQuestions(questions, answers).map((question) => question.id)).toEqual(['root']);
+		expect(applyAnswer(questions, answers, 'root', { status: 'answered', value: 'skip' })).toEqual({
+			root: { status: 'answered', value: 'skip' }
+		});
+	});
+});
+
+describe('piped prompts', () => {
+	const questions: SurveyQuestion[] = [
+		{ id: 'role', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'architect', label: 'Architect' }] },
+		{ id: 'practices', category: 'Practice', type: 'multi', prompt: 'Practices', options: [{ id: 'reviews', label: 'Reviews' }, { id: 'testing', label: 'Testing' }] },
+		{ id: 'salary', category: 'Context', type: 'currency', prompt: 'Salary' },
+		{ id: 'notes', category: 'Practice', type: 'shortText', prompt: 'Notes' },
+		{ id: 'later', category: 'Practice', type: 'shortText', prompt: 'Later' }
+	];
+
+	it('uses labels and familiar values when resolving answer tokens', () => {
+		const answers: AnswerMap = {
+			role: { status: 'answered', value: 'architect' },
+			practices: { status: 'answered', value: ['reviews', 'testing'] },
+			salary: { status: 'answered', value: 'CAD', amount: '85000' },
+			notes: { status: 'answered', value: 'A plain-text note' }
+		};
+
+		expect(resolvePrompt(
+			'{{answer:role}} / {{answer:practices}} / {{answer:salary}} / {{answer:notes}}',
+			questions,
+			answers,
+			'later'
+		)).toBe('Architect / Reviews, Testing / 85000 CAD / A plain-text note');
+	});
+
+	it('uses a fallback for missing and skipped answers in one non-recursive pass', () => {
+		const questionsWithToken: SurveyQuestion[] = [...questions, { id: 'value', category: 'Practice', type: 'shortText', prompt: 'Value' }];
+		const answers: AnswerMap = {
+			notes: { status: 'answered', value: '{{answer:role}}' },
+			value: { status: 'skipped' }
+		};
+
+		expect(resolvePrompt('{{answer:missing}} / {{answer:value}} / {{answer:notes}}', questionsWithToken, answers, 'later'))
+			.toBe('No response / No response / {{answer:role}}');
+	});
+});
 
 const questions: SurveyQuestion[] = [
 	{ id: 'role', category: 'Context', type: 'single', prompt: 'Role', required: true, options: [{ id: 'team', label: 'Team' }, { id: 'hybrid', label: 'Hybrid' }] },
