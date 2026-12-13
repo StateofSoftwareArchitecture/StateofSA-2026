@@ -110,12 +110,21 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(adminState)
 			});
-			if (!response.ok) throw new Error('database save failed');
+			if (!response.ok) {
+				let message: string = t.saveFailure;
+				try {
+					const body = await response.json() as { error?: unknown };
+					if (typeof body.error === 'string' && body.error.trim()) message = body.error;
+				} catch {
+					// Preserve the generic save message when the response is not JSON.
+				}
+				throw new Error(message);
+			}
 			localChanges = true;
 			feedback = t.savedToDatabase;
 			return true;
-		} catch {
-			feedback = t.saveFailure;
+		} catch (cause) {
+			feedback = cause instanceof Error ? cause.message : t.saveFailure;
 			return false;
 		}
 	});
