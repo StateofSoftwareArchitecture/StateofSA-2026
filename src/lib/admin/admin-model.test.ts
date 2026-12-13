@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assignCentralAnswer, createSampleQuestions, moveQuestion, updateQuestion, validateQuestion } from './admin-model';
+import {
+	assignCentralAnswer,
+	createDraftQuestion,
+	createSampleQuestions,
+	moveQuestion,
+	normalizeQuestionCategory,
+	questionCategoryLabel,
+	updateQuestion,
+	validateQuestion
+} from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
 
 const questions: SurveyQuestion[] = [
@@ -25,6 +34,28 @@ describe('admin question model', () => {
 		const result = updateQuestion(questions[0], { id: 'replacement-id', prompt: 'Updated prompt' }, false);
 		expect(result.question.id).toBe('ownership');
 		expect(result.question.prompt).toBe('Updated prompt');
+	});
+
+	it('creates a draft with a category and applies category edits', () => {
+		const created = createDraftQuestion('item-1234', 3);
+		expect(created).toMatchObject({ id: 'item-1234', category: 'New section', page: 3, status: 'draft' });
+
+		const edited = updateQuestion(created, { category: ' Practice ' }, false);
+		expect(edited.question.category).toBe(' Practice ');
+	});
+
+	it('requires a non-empty question category', () => {
+		expect(validateQuestion({ id: 'missing-category', category: ' ', type: 'shortText', prompt: 'Question text' })).toEqual(['category']);
+	});
+
+	it('normalizes legacy missing categories for loaded questions', () => {
+		expect(normalizeQuestionCategory(undefined)).toBe('Uncategorized');
+		expect(normalizeQuestionCategory('  Practice  ')).toBe('Practice');
+	});
+
+	it('formats category values for the question table', () => {
+		expect(questionCategoryLabel(' Practice ')).toBe('Practice');
+		expect(questionCategoryLabel('', 'Uncategorized')).toBe('Uncategorized');
 	});
 
 	it('validates required prompt and response configuration', () => {
