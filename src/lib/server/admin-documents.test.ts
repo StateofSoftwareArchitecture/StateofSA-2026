@@ -10,6 +10,17 @@ describe('admin document mapping', () => {
 		expect(document).not.toHaveProperty('min');
 	});
 
+	it('persists a trimmed category value for question documents', () => {
+		const document = toQuestionDocument({
+			id: 'q1',
+			type: 'shortText',
+			category: '  Practice  ',
+			prompt: 'Question'
+		}, 0);
+
+		expect(document).toMatchObject({ id: 'q1', category: 'Practice' });
+	});
+
 	it('stores central answer text as a localized object', () => {
 		expect(toCentralAnswerDocument({ id: 'a1', text: 'Yes', active: true, usedBy: ['q1'] })).toEqual({
 			id: 'a1', text: { EN: 'Yes' }, active: true, usedByQuestionIds: ['q1']
