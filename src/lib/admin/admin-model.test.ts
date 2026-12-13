@@ -1,6 +1,124 @@
 import { describe, expect, it } from 'vitest';
-import { assignCentralAnswer, moveQuestion, updateQuestion, validateQuestion } from './admin-model';
+import { assignCentralAnswer, cloneQuestion, filterQuestions, getQuestionCategories, moveQuestion, updateQuestion, validateQuestion } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
+describe('advanced question administration', () => {
+	it('validates rule references against the ordered question list', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] },
+			{
+				id: 'branch',
+				category: '',
+				type: 'shortText',
+				prompt: 'Branch',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'missing', optionId: 'yes', operator: 'selected' }] }
+			},
+			{
+				id: 'future-ref',
+				category: 'Context',
+				type: 'shortText',
+				prompt: 'Future',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'later', optionId: 'yes', operator: 'selected' }] }
+			},
+			{ id: 'later', category: 'Context', type: 'single', prompt: 'Later', options: [{ id: 'yes', label: 'Yes' }] }
+		];
+
+		expect(validateQuestion(questions[1], questions)).toContain('branch-unknown-question');
+		expect(validateQuestion(questions[2], questions)).toContain('branch-forward-reference');
+	});
+
+	it('requires multiselect count rules to use a non-negative count', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const branch: SurveyQuestion = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Branch',
+			showWhen: { mode: 'all', conditions: [{ questionId: 'root', operator: 'count-at-least', count: -1 }] }
+		};
+
+		expect(validateQuestion(branch, [root, branch])).toContain('branch-count');
+	});
+
+	it('rejects self references and options missing from the controlling question', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const self: SurveyQuestion = {
+			id: 'self',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Self',
+			showWhen: { mode: 'all', conditions: [{ questionId: 'self', optionId: 'yes', operator: 'selected' }] }
+		};
+		const missingOption: SurveyQuestion = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Branch',
+			showWhen: { mode: 'all', conditions: [{ questionId: 'root', optionId: 'no', operator: 'selected' }] }
+		};
+
+		expect(validateQuestion(self, [self])).toContain('branch-self-reference');
+		expect(validateQuestion(missingOption, [root, missingOption])).toContain('branch-option');
+	});
+
+	it('validates skip-rule references using the same ordered rule checks', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const branch: SurveyQuestion = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Branch',
+			skipWhen: { mode: 'all', conditions: [{ questionId: 'missing', optionId: 'yes', operator: 'selected' }] }
+		};
+
+		expect(validateQuestion(branch, [root, branch])).toContain('branch-unknown-question');
+	});
+
+	it('validates piped prompt references against ordered questions', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const unknown: SurveyQuestion = { id: 'unknown', category: 'Context', type: 'shortText', prompt: 'Why {{answer:missing}}?' };
+		const forward: SurveyQuestion = { id: 'forward', category: 'Context', type: 'shortText', prompt: 'Why {{answer:later}}?' };
+		const later: SurveyQuestion = { id: 'later', category: 'Context', type: 'shortText', prompt: 'Later' };
+
+		expect(validateQuestion(unknown, [root, unknown])).toContain('pipe-unknown-question');
+		expect(validateQuestion(forward, [root, forward, later])).toContain('pipe-forward-reference');
+	});
+
+	it('filters questions by both category and text and lists dynamic categories', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'one', category: 'Context', type: 'shortText', prompt: 'Architecture role' },
+			{ id: 'two', category: 'Practice', type: 'shortText', prompt: 'Architecture challenge' },
+			{ id: 'three', category: '', type: 'shortText', prompt: 'Career path' }
+		];
+
+		expect(filterQuestions(questions, 'architecture', 'Practice').map((question) => question.id)).toEqual(['two']);
+		expect(getQuestionCategories(questions)).toEqual(['Context', 'Practice', 'Uncategorized']);
+	});
+
+	it('deep-clones a question tree with fresh IDs and draft status', () => {
+		const source = {
+			id: 'source',
+			category: 'Practice',
+			type: 'single' as const,
+			prompt: 'Prompt {{answer:root}}',
+			required: true,
+			showWhen: { questionId: 'root', optionId: 'yes' },
+			status: 'published' as const,
+			options: [{ id: 'option', label: 'Option', subOptions: [{ id: 'sub-option', label: 'Sub option', subOptions: [{ id: 'nested', label: 'Nested' }] }] }]
+		};
+
+		const ids = ['clone-question', 'clone-option', 'clone-suboption', 'clone-nested-suboption'];
+		const clone = cloneQuestion(source, () => ids.shift() ?? 'unexpected');
+
+		expect(clone).toMatchObject({ category: 'Practice', prompt: 'Prompt {{answer:root}}', required: true, status: 'draft', showWhen: source.showWhen });
+		expect(clone.id).toBe('clone-question');
+		expect(clone.options?.[0].id).toBe('clone-option');
+		expect(clone.options?.[0].subOptions?.[0].id).toBe('clone-suboption');
+		expect(clone.options?.[0].subOptions?.[0].label).toBe('Sub option');
+		expect(clone.options?.[0].subOptions?.[0].subOptions?.[0].id).toBe('clone-nested-suboption');
+		expect(clone.id).not.toBe(source.id);
+		expect(clone.options?.[0].id).not.toBe(source.options?.[0].id);
+	});
+});
 
 const questions: SurveyQuestion[] = [
 	{ id: 'ownership', category: 'Practice', type: 'single', prompt: 'Who owns architecture?', required: true, options: [{ id: 'hybrid', label: 'Hybrid' }] },
