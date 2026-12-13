@@ -10,6 +10,7 @@
 		detailMaxLength,
 		getVisibleQuestions,
 		normalizeMultiSelection,
+		resolvePrompt,
 		validatePage,
 		type Answer,
 		type AnswerMap,
@@ -456,7 +457,7 @@
 								<span class="question-number">{String(index + 1).padStart(2, '0')}</span>
 								<div class="question-heading">
 									<div class="question-tags"><span>{question.category}</span>{#if question.showWhen}<span>{t.branchLabel}</span>{/if}</div>
-									<h2 id={`prompt-${question.id}`}>{question.prompt}</h2>
+									<h2 id={`prompt-${question.id}`}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</h2>
 									{#if question.description}<p>{question.description}</p>{/if}
 								</div>
 								<span class={['requirement-tag', { 'required-tag': question.required }]}>{question.required ? t.required : question.type === 'directions' ? t.directionsLabel : t.optional}</span>
@@ -467,7 +468,7 @@
 							{:else if question.type === 'directions'}
 								<div class="directions-box"><span aria-hidden="true">i</span><p>{question.description}</p></div>
 							{:else if question.type === 'single'}
-								<fieldset class="choice-list"><legend class="sr-only">{question.prompt}. {t.choiceHint}</legend>
+								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}. {t.choiceHint}</legend>
 									{#each orderedOptions(question) as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
@@ -479,7 +480,7 @@
 									{/each}
 								</fieldset>
 							{:else if question.type === 'dropdown'}
-								<label class="sr-only" for={question.id}>{question.prompt}</label>
+								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<select class="text-input select-input" id={question.id} value={String(answers[question.id]?.value ?? '')} onchange={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })}>
 									<option value="">{t.dropdownPlaceholder}</option>
 									{#each question.options ?? [] as option (option.id)}<option value={option.id}>{option.label}</option>{/each}
@@ -487,7 +488,7 @@
 								{#if selectedOptionWithDetail(question)}{@render detailInput(question)}{/if}
 							{:else if question.type === 'multi'}
 								<p class="control-hint">{t.multiHint.replace('{max}', String(question.max ?? 99))}</p>
-								<fieldset class="choice-list"><legend class="sr-only">{question.prompt}</legend>
+								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
 									{#each orderedOptions(question) as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="checkbox" checked={selected(question, option)} onchange={(event) => toggleMulti(question, option, event.currentTarget.checked)} />
@@ -501,7 +502,7 @@
 								{#if selectionMessage}<p class="inline-message" role="status">{selectionMessage}</p>{/if}
 							{:else if question.type === 'scale'}
 								<p class="control-hint">{t.scaleHint.replace('{min}', String(question.min ?? 1)).replace('{max}', String(question.max ?? 5))}</p>
-								<fieldset class="scale-fieldset"><legend class="sr-only">{question.prompt}</legend>
+								<fieldset class="scale-fieldset"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
 									<div class="scale-labels">
 										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.maxLabel : question.minLabel}</span>
 										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.minLabel : question.maxLabel}</span>
@@ -514,7 +515,7 @@
 								</fieldset>
 							{:else if question.type === 'familiarity'}
 								<p class="control-hint">{t.familiarityHint}</p>
-								<fieldset class="familiarity-list"><legend class="sr-only">{question.prompt}</legend>
+								<fieldset class="familiarity-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
 									{#each question.options ?? [] as option (option.id)}
 										<div class="familiarity-option">
 											<label class="choice-row" for={`${question.id}-${option.id}`}><input id={`${question.id}-${option.id}`} type="radio" name={question.id} checked={answers[question.id]?.value === option.id} onchange={() => updateFamiliarity(question, option.id)} /><span class="custom-radio"></span><span>{option.label}</span></label>
@@ -529,7 +530,7 @@
 									{/each}
 								</fieldset>
 							{:else if question.type === 'essay'}
-								<label class="sr-only" for={question.id}>{question.prompt}</label>
+								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<textarea class="text-input essay-input" id={question.id} maxlength={question.maxLength} placeholder={t.textPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })}></textarea>
 								<div class="input-footer">{t.textLength.replace('{max}', String(question.maxLength ?? 1000))}</div>
 							{:else if question.type === 'currency'}
@@ -540,10 +541,10 @@
 									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
 								</div>
 							{:else if question.type === 'numeric'}
-								<label class="sr-only" for={question.id}>{question.prompt}</label>
+								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
 							{:else}
-								<label class="sr-only" for={question.id}>{question.prompt}</label>
+								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<input class="text-input" id={question.id} type="text" maxlength={question.maxLength} placeholder={t.textPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
 								{#if question.maxLength}<div class="input-footer">{t.textLength.replace('{max}', String(question.maxLength))}</div>{/if}
 							{/if}
@@ -576,7 +577,7 @@
 				<section class="review-section" aria-label={`${section.title} ${t.reviewSectionLabel}`}>
 					<div class="review-section-head"><div><span class="eyebrow">Section 0{index + 1}</span><h2>{section.title}</h2></div><button class="text-action" type="button" onclick={() => editSection(index)}>{t.editSection} →</button></div>
 					{#each visibleQuestions.filter((question) => question.page === index && question.type !== 'directions') as question (question.id)}
-						<div class="review-answer"><p>{question.prompt}</p><strong>{answerLabel(question)}</strong></div>
+						<div class="review-answer"><p>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</p><strong>{answerLabel(question)}</strong></div>
 					{/each}
 				</section>
 			{/each}
