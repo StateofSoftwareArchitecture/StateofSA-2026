@@ -298,6 +298,7 @@ export const adminUi = {
 	questionText: 'Question text',
 	questionType: 'Question type',
 	questionCategory: 'Category',
+	uncategorizedCategory: 'Uncategorized',
 	questionRequired: 'Required item',
 	questionDescription: 'Informational text',
 	questionOptions: 'Response options',
