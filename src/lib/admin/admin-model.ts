@@ -10,6 +10,29 @@ export interface QuestionUpdateResult {
 	error?: 'locked';
 }
 
+export function createDraftQuestion(id: string, page: number): SurveyQuestion & { status: 'draft' } {
+	return {
+		id,
+		category: 'New section',
+		type: 'shortText',
+		prompt: '',
+		required: false,
+		page,
+		status: 'draft'
+	};
+}
+
+export function normalizeQuestionCategory(category: unknown): string {
+	if (typeof category !== 'string') return 'Uncategorized';
+	const normalized = category.trim();
+	return normalized || 'Uncategorized';
+}
+
+export function questionCategoryLabel(category: string | undefined, fallback = 'Uncategorized'): string {
+	const normalized = category?.trim();
+	return normalized || fallback;
+}
+
 export function assignCentralAnswer(
 	question: SurveyQuestion,
 	optionId: string,
@@ -52,6 +75,7 @@ export function updateQuestion(
 
 export function validateQuestion(question: SurveyQuestion): string[] {
 	const errors: string[] = [];
+	if (!question.category.trim()) errors.push('category');
 	if (!question.prompt.trim()) errors.push('prompt');
 	if (['single', 'multi', 'familiarity', 'dropdown'].includes(question.type) && (!question.options || question.options.length === 0)) {
 		errors.push('options');
