@@ -76,6 +76,8 @@ type AccountDocument = {
 	name?: string;
 	roles?: unknown;
 	active?: boolean;
+	notificationOptIn?: boolean;
+	providerIdentities?: Array<{ provider: string; providerId: string }>;
 };
 
 const SESSION_COOKIE = 'stateofsa_session';
@@ -306,6 +308,7 @@ export async function findOrCreateOAuthAccount(
 			roles: ['participant'],
 			active: true,
 			providerIdentities: [{ provider: provider.id, providerId: profile.providerId }],
+			notificationOptIn: false,
 			createdAt: now,
 			updatedAt: now
 		};
@@ -326,6 +329,14 @@ export async function findOrCreateOAuthAccount(
 	if (existingIdentity && existingIdentity.accountId !== account.id) {
 		throw new OAuthAccountError('OAuth identity is already linked to another account');
 	}
+
+	await accounts.updateOne(
+		{ id: account.id },
+		{
+			$addToSet: { providerIdentities: { provider: provider.id, providerId: profile.providerId } },
+			$set: { updatedAt: new Date() }
+		}
+	);
 
 	if (!existingIdentity) {
 		try {
