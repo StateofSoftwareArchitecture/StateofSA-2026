@@ -3,6 +3,19 @@
 	<meta name="description" content="Explore the people, practices, and systems shaping software architecture." />
 </svelte:head>
 
+<script lang="ts">
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
+
+	const statusLabels: Record<PageData['surveyStatus'], string> = {
+		closed: 'CLOSED',
+		'opening-soon': 'OPENING SOON',
+		open: 'OPEN',
+		unavailable: 'STATUS UNAVAILABLE'
+	};
+</script>
+
 <section class="hero">
 	<div class="hero-grid" aria-hidden="true"></div>
 	<div class="hero-content">
@@ -16,7 +29,7 @@
 	</div>
 	<div class="hero-status">
 		<p>Survey status</p>
-		<strong><i></i> CLOSED</strong>
+		<strong><i></i> {statusLabels[data.surveyStatus]}</strong>
 	</div>
 </section>
 
