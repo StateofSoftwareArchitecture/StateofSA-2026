@@ -1,5 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
+import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
 
 export const prerender = false;
 
@@ -19,7 +20,7 @@ export const load: PageServerLoad = async () => {
 	return {
 		adminState: {
 			questions: (questions as Array<Record<string, unknown>>).map((question) => ({
-				id: String(question.id), category: String(question.category ?? ''), type: question.type,
+				id: String(question.id), category: normalizeQuestionCategory(question.category), type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
 				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
