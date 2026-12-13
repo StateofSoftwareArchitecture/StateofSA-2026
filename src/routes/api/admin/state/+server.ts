@@ -2,10 +2,13 @@ import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
 import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
+import { dispatchSurveyLaunchNotifications } from '../../../../lib/email/launch-notifications';
+import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
 	const database = await getDatabase();
+	const existingSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId });
 
 	const questions = state.questions as Array<Record<string, unknown>>;
 	for (const [index, question] of questions.entries()) {
@@ -35,14 +38,53 @@ export const PUT: RequestHandler = async ({ request }) => {
 	}
 
 	if (typeof state.surveyPublished === 'boolean') {
+		const transition = resolvePublicationTransition(
+			existingSurvey?.status,
+			state.surveyPublished,
+			existingSurvey?.publicationVersion,
+			state.expectedLaunchDate
+		);
 		const publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
 			? toPublishedQuestionDocuments(state.publishedQuestions as Array<Record<string, unknown>>)
 			: [];
+		const surveyTitle = typeof state.surveyTitle === 'string' && state.surveyTitle.trim()
+			? state.surveyTitle.trim()
+			: defaultSurveyTitle;
+
 		await database.collection('surveys').updateOne(
 			{ id: defaultSurveyId },
-			{$set: {id: defaultSurveyId, title: {EN: defaultSurveyTitle}, status: state.surveyPublished ? surveyStatuses.published : surveyStatuses.draft, expectedLaunchDate: state.expectedLaunchDate || null, publishedQuestions, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
-			{upsert: true}
+			{
+				$set: {
+					id: defaultSurveyId,
+					title: { EN: surveyTitle },
+					status: state.surveyPublished ? surveyStatuses.published : surveyStatuses.draft,
+					expectedLaunchDate: state.expectedLaunchDate || null,
+					publishedQuestions,
+					publicationVersion: transition.publicationVersion,
+					updatedAt: new Date()
+				},
+				$setOnInsert: { createdAt: new Date() }
+			},
+			{ upsert: true }
 		);
+
+		if (transition.shouldNotify) {
+			try {
+				const delivery = await dispatchSurveyLaunchNotifications(database, defaultSurveyId, transition.publicationVersion, surveyTitle);
+				if (delivery.failed > 0) {
+					return json(
+						{ saved: false, error: 'Survey saved, but launch email delivery failed', delivery },
+						{ status: 502 }
+					);
+				}
+			} catch (cause) {
+				console.error('Survey launch email dispatch failed', cause);
+				return json(
+					{ saved: false, error: 'Survey saved, but launch email delivery failed' },
+					{ status: 502 }
+				);
+			}
+		}
 	}
 
 	await database.collection('answerLocks').updateOne(
