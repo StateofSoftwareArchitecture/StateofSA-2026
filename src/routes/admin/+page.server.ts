@@ -27,7 +27,7 @@ export const load: PageServerLoad = async () => {
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
 				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
-				page: question.page, showWhen: question.showWhen, status: question.status ?? 'draft'
+				page: question.page, showWhen: question.showWhen, skipWhen: question.skipWhen, status: question.status ?? 'draft'
 			})),
 			users: (accounts as Array<Record<string, unknown>>).map((account) => ({
 				id: String(account.id), name: String(account.name ?? account.email), email: String(account.email),
