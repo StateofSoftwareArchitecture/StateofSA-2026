@@ -21,7 +21,8 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 		description: question.description ? { EN: localizedText(question.description) } : undefined,
 		required: Boolean(question.required),
 		displayPosition,
-		status: question.status ?? 'draft'
+		status: question.status ?? 'draft',
+		category: normalizedCategory(question.category)
 	});
 }
 
