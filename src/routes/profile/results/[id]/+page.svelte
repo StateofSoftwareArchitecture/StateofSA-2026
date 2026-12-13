@@ -1,8 +1,13 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
-	import { describeAnswer } from '../../../../lib/survey/model';
+	import { describeAnswer, resolvePrompt } from '../../../../lib/survey/model';
 
 	let { data }: PageProps = $props();
+
+	function promptFor(questionId: string): string {
+		const question = data.questions.find((item) => item.id === questionId);
+		return question ? resolvePrompt(question.prompt, data.questions, data.responses, questionId) : questionId;
+	}
 
 	function formatAnswer(questionId: string): string {
 		const answer = data.responses[questionId];
@@ -36,7 +41,7 @@
 	<section class="profile-card" aria-label="Your survey responses">
 		{#each data.questions as question (question.id)}
 			<article class="result-answer">
-				<h2>{question.prompt || question.id}</h2>
+				<h2>{promptFor(question.id) || question.id}</h2>
 				<p>{formatAnswer(question.id)}</p>
 			</article>
 		{/each}
