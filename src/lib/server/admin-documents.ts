@@ -1,3 +1,5 @@
+import { normalizeQuestionCategory } from '../admin/admin-model';
+
 export const defaultSurveyId = 'main-survey';
 export const defaultSurveyTitle = 'State of Software Architecture Survey';
 export const surveyStatuses = {
@@ -30,10 +32,6 @@ function omitUndefined(source: Record<string, unknown>): Record<string, unknown>
 	return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== null));
 }
 
-function normalizedCategory(value: unknown): string {
-	return typeof value === 'string' ? value.trim() : '';
-}
-
 // Matches the validators in scripts/mongodb: localized text is stored as { EN } and every question belongs to a survey.
 export function toQuestionDocument(question: Record<string, unknown>, displayPosition: number): Record<string, unknown> {
 	return omitUndefined({
@@ -42,7 +40,8 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 		description: question.description ? { EN: localizedText(question.description) } : undefined,
 		required: Boolean(question.required),
 		displayPosition,
-		status: question.status ?? surveyStatuses.draft
+		status: question.status ?? surveyStatuses.draft,
+		category: normalizeQuestionCategory(question.category)
 	});
 }
 
