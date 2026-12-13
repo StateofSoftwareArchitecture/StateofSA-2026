@@ -9,6 +9,10 @@ function omitUndefined(source: Record<string, unknown>): Record<string, unknown>
 	return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== null));
 }
 
+function normalizedCategory(value: unknown): string {
+	return typeof value === 'string' ? value.trim() : '';
+}
+
 // Matches the validators in scripts/mongodb: localized text is stored as { EN } and every question belongs to a survey.
 export function toQuestionDocument(question: Record<string, unknown>, displayPosition: number): Record<string, unknown> {
 	return omitUndefined({
