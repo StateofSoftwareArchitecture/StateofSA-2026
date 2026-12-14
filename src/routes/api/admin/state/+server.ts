@@ -13,10 +13,15 @@ export const PUT: RequestHandler = async ({ request }) => {
 	const questions = state.questions as Array<Record<string, unknown>>;
 	for (const [index, question] of questions.entries()) {
 		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
+		const unset = Object.fromEntries(['showWhen', 'skipWhen'].filter((field) => !(field in document)).map((field) => [field, '']));
 		// The filter must match the unique index (surveyId, id) so MongoDB retries instead of failing when two saves insert the same question at once.
 		await database.collection('questions').updateOne(
 			{surveyId: defaultSurveyId, id: question.id},
-			{$set: {...document, updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{
+				$set: {...document, updatedAt: new Date()},
+				...(Object.keys(unset).length ? {$unset: unset} : {}),
+				$setOnInsert: {createdAt: new Date()}
+			},
 			{upsert: true}
 		);
 	}

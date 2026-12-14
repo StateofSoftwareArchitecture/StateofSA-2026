@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswer, describeAnswer, getVisibleQuestions, isPageComplete, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
 
 describe('display rules', () => {
 	const branchingQuestions: SurveyQuestion[] = [
@@ -83,6 +83,18 @@ describe('display rules', () => {
 		expect(applyAnswer(questions, answers, 'role', { status: 'answered', value: 'architect' })).toEqual({
 			role: { status: 'answered', value: 'architect' }
 		});
+	});
+	it('keeps an explicit empty multiselect answer for not-selected and count-at-most rules', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'multi', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'not-selected', category: 'Practice', type: 'shortText', prompt: 'Not selected', showWhen: { mode: 'all', conditions: [{ questionId: 'root', optionId: 'yes', operator: 'not-selected' }] } },
+			{ id: 'none-selected', category: 'Practice', type: 'shortText', prompt: 'None selected', showWhen: { mode: 'all', conditions: [{ questionId: 'root', operator: 'count-at-most', count: 0 }] } }
+		];
+
+		const answers = applyAnswer(questions, {}, 'root', { status: 'answered', value: [] });
+
+		expect(answers.root).toEqual({ status: 'answered', value: [] });
+		expect(getVisibleQuestions(questions, answers).map((question) => question.id)).toEqual(['root', 'not-selected', 'none-selected']);
 	});
 
 	it('does not evaluate a rule against a future question', () => {
@@ -179,6 +191,19 @@ describe('survey model', () => {
 	it('requires a valid response when a required item is neither answered nor skipped', () => {
 		expect(validatePage(questions.slice(0, 1), {})).toEqual(['role']);
 	});
+	it('allows an optional empty multiselect but rejects an empty required multiselect', () => {
+		const optional: SurveyQuestion = {
+			id: 'optional',
+			category: 'Context',
+			type: 'multi',
+			prompt: 'Optional',
+			options: [{ id: 'one', label: 'One' }]
+		};
+		const required: SurveyQuestion = { ...optional, id: 'required', required: true };
+
+		expect(validatePage([optional], { optional: { status: 'answered', value: [] } })).toEqual([]);
+		expect(validatePage([required], { required: { status: 'answered', value: [] } })).toEqual(['required']);
+	});
 
 	it('validates malformed optional responses when a participant has entered a value', () => {
 		const numericQuestion: SurveyQuestion = {
@@ -265,6 +290,14 @@ describe('survey model', () => {
 		expect(applyAnswer(questions, answers, 'role', { status: 'answered', value: 'team' })).toEqual({
 			role: { status: 'answered', value: 'team' }
 		});
+	});
+	it('clears a removed answer and any dependent answers through the visibility cleanup path', () => {
+		const answers: AnswerMap = {
+			role: { status: 'answered', value: 'hybrid' },
+			challenge: { status: 'answered', value: 'Coordination' }
+		};
+
+		expect(clearAnswer(questions, answers, 'role')).toEqual({});
 	});
 
 	it('keeps familiarity sub-answers paired with their parent answer', () => {

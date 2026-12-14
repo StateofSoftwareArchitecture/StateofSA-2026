@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
 	assignCentralAnswer,
 	cloneQuestion,
+	createCloneIdFactory,
 	createDraftQuestion,
 	createSampleQuestions,
 	filterQuestions,
+	getDisplayRuleRoots,
 	getQuestionCategories,
 	moveQuestion,
 	normalizeQuestionCategory,
 	questionCategoryLabel,
+	reconcileCentralAnswerUsage,
 	updateQuestion,
+	validateImportedPipedPrompts,
 	validateQuestion
 } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
@@ -72,6 +76,29 @@ describe('advanced question administration', () => {
 		expect(validateQuestion(missingOption, [root, missingOption])).toContain('branch-option');
 	});
 
+	it('rejects rules controlled by retired questions', () => {
+		const retiredRoot = { id: 'retired-root', category: 'Context', type: 'single', prompt: 'Retired root', status: 'retired', options: [{ id: 'yes', label: 'Yes' }] } as SurveyQuestion;
+		const branch: SurveyQuestion = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Branch',
+			showWhen: { mode: 'all', conditions: [{ questionId: retiredRoot.id, optionId: 'yes', operator: 'selected' }] }
+		};
+
+		expect(validateQuestion(branch, [retiredRoot, branch])).toContain('branch-retired-question');
+	});
+
+	it('excludes retired questions from rule roots', () => {
+		const questions = [
+			{ id: 'active', category: 'Context', type: 'single' as const, prompt: 'Active', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'retired', category: 'Context', type: 'single' as const, prompt: 'Retired', status: 'retired' as const, options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'branch', category: 'Context', type: 'shortText' as const, prompt: 'Branch' }
+		];
+
+		expect(getDisplayRuleRoots(questions, 'branch').map((question) => question.id)).toEqual(['active']);
+	});
+
 	it('validates skip-rule references using the same ordered rule checks', () => {
 		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
 		const branch: SurveyQuestion = {
@@ -93,6 +120,25 @@ describe('advanced question administration', () => {
 
 		expect(validateQuestion(unknown, [root, unknown])).toContain('pipe-unknown-question');
 		expect(validateQuestion(forward, [root, forward, later])).toContain('pipe-forward-reference');
+	});
+
+	it('validates staged import prompts against existing and staged questions', () => {
+		const existing: SurveyQuestion[] = [
+			{ id: 'existing', category: 'Context', type: 'shortText', prompt: 'Existing' }
+		];
+		const imported: SurveyQuestion[] = [
+			{ id: 'unknown', category: 'Context', type: 'shortText', prompt: 'Unknown {{answer:missing}}' },
+			{ id: 'self', category: 'Context', type: 'shortText', prompt: 'Self {{answer:self}}' },
+			{ id: 'forward', category: 'Context', type: 'shortText', prompt: 'Forward {{answer:later}}' },
+			{ id: 'later', category: 'Context', type: 'shortText', prompt: 'Later' }
+		];
+
+		const issues = validateImportedPipedPrompts(imported, existing);
+
+		expect(issues[0]).toContain('pipe-unknown-question');
+		expect(issues[1]).toContain('pipe-self-reference');
+		expect(issues[2]).toContain('pipe-forward-reference');
+		expect(issues[3]).toEqual([]);
 	});
 
 	it('filters questions by both category and text and lists dynamic categories', () => {
@@ -129,6 +175,37 @@ describe('advanced question administration', () => {
 		expect(clone.options?.[0].subOptions?.[0].subOptions?.[0].id).toBe('clone-nested-suboption');
 		expect(clone.id).not.toBe(source.id);
 		expect(clone.options?.[0].id).not.toBe(source.options?.[0].id);
+	});
+
+	it('reconciles central answer usage after a duplicate question is inserted', () => {
+		const source = {
+			id: 'source',
+			category: 'Practice',
+			type: 'single' as const,
+			prompt: 'Prompt',
+			options: [{ id: 'source-option', label: 'Option', answerId: 'answer-1' }]
+		};
+		const clone = cloneQuestion(source, () => 'clone-option') as SurveyQuestion;
+		const answers = reconcileCentralAnswerUsage([{ id: 'answer-1', text: 'Option', active: true, usedBy: ['stale'] }], [source, clone]);
+
+		expect(answers).toEqual([{ id: 'answer-1', text: 'Option', active: true, usedBy: ['source', 'clone-option'] }]);
+	});
+
+	it('generates clone IDs that avoid every existing question-tree ID', () => {
+		const source: SurveyQuestion = {
+			id: 'question-existing-id',
+			category: 'Practice',
+			type: 'single',
+			prompt: 'Prompt',
+			options: [{ id: 'option-existing-option', label: 'Option', subOptions: [{ id: 'suboption-existing-suboption', label: 'Sub option' }] }]
+		};
+		const ids = ['existing-id', 'fresh-id', 'existing-option', 'fresh-option', 'existing-suboption', 'fresh-suboption'];
+		const createId = createCloneIdFactory([source], () => ids.shift() ?? 'fallback');
+		const clone = cloneQuestion(source, createId);
+
+		expect(clone.id).toBe('question-fresh-id');
+		expect(clone.options?.[0].id).toBe('option-fresh-option');
+		expect(clone.options?.[0].subOptions?.[0].id).toBe('suboption-fresh-suboption');
 	});
 });
 
