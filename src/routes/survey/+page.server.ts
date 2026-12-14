@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
+import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
 import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
 import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
@@ -11,7 +12,7 @@ export const prerender = false;
 function toQuestion(document: Record<string, unknown>): SurveyQuestion & { status?: string } {
 	return {
 		id: String(document.id),
-		category: String(document.category ?? ''),
+		category: normalizeQuestionCategory(document.category),
 		type: document.type as SurveyQuestion['type'],
 		prompt: typeof document.prompt === 'object' ? String((document.prompt as Record<string, unknown>).EN ?? '') : String(document.prompt ?? ''),
 		description: typeof document.description === 'object' ? String((document.description as Record<string, unknown>).EN ?? '') : document.description as string | undefined,

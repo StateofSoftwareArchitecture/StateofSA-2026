@@ -199,6 +199,11 @@
 			feedback = t.lockedMessage;
 			return Promise.resolve(false);
 		}
+		const issues = validateQuestion(draft);
+		if (issues.length) {
+			feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+			return;
+		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
 		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
 		const assignedAnswerIds = new Set(collectAnswerIds(updated.options));

@@ -48,8 +48,10 @@ describe('admin question model', () => {
 		expect(validateQuestion({ id: 'missing-category', category: ' ', type: 'shortText', prompt: 'Question text' })).toEqual(['category']);
 	});
 
-	it('normalizes legacy missing categories for loaded questions', () => {
+	it('normalizes legacy missing and blank categories for loaded questions', () => {
 		expect(normalizeQuestionCategory(undefined)).toBe('Uncategorized');
+		expect(normalizeQuestionCategory('')).toBe('Uncategorized');
+		expect(normalizeQuestionCategory('   ')).toBe('Uncategorized');
 		expect(normalizeQuestionCategory('  Practice  ')).toBe('Practice');
 	});
 
