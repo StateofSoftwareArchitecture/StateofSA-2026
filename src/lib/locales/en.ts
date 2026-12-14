@@ -16,6 +16,7 @@ export const surveyUi = {
 	previewPrivacy: 'Draft answers exist only in this page and are discarded when preview ends.',
 	previewDraftAction: 'Open draft preview',
 	exitPreviewAction: 'Exit preview',
+	backToAdministration: 'Back to administration',
 	introTitle: 'A better map of architecture practice starts with your experience.',
 	introSummary: 'A short, representative walkthrough of the survey engine. The configured production survey, social sign-in, and response database are not connected in this prototype.',
 	introTime: 'About 6 minutes',
