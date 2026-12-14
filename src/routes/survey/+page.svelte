@@ -6,6 +6,7 @@
 	import { currencyAmountMaxLength } from '../../lib/survey/currencies';
 	import {
 		applyAnswer,
+		clearAnswer,
 		describeAnswer,
 		detailMaxLength,
 		getVisibleQuestions,
@@ -137,9 +138,7 @@
 			answer.status === 'answered' &&
 			String(answer.value ?? '').trim() === ''
 		) {
-			const next = applyAnswer(activeQuestions, answers, questionId, answer);
-			delete next[questionId];
-			answers = next;
+			answers = clearAnswer(activeQuestions, answers, questionId);
 			selectionMessage = '';
 			return;
 		}
@@ -149,9 +148,7 @@
 
 	function toggleSkip(question: SurveyQuestion) {
 		if (answers[question.id]?.status === 'skipped') {
-			const next = { ...answers };
-			delete next[question.id];
-			answers = next;
+			answers = clearAnswer(activeQuestions, answers, question.id);
 		} else {
 			updateAnswer(question.id, { status: 'skipped' });
 		}
@@ -182,9 +179,7 @@
 			return;
 		}
 		if (normalized.length === 0) {
-			const next = { ...answers };
-			delete next[question.id];
-			answers = next;
+			answers = applyAnswer(activeQuestions, answers, question.id, { status: 'answered', value: [] });
 			return;
 		}
 		const detail = answers[question.id]?.detail;
@@ -196,9 +191,7 @@
 		const code = patch.code ?? String(existing?.value ?? '');
 		const amount = patch.amount ?? existing?.amount ?? '';
 		if (!code && !amount.trim()) {
-			const next = { ...answers };
-			delete next[question.id];
-			answers = next;
+			answers = clearAnswer(activeQuestions, answers, question.id);
 			return;
 		}
 		updateAnswer(question.id, { status: 'answered', value: code, amount });

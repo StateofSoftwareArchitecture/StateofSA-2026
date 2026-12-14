@@ -76,7 +76,7 @@ const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], ac
 vi.mock('../../../../lib/server/mongodb', () => ({
 	getDatabase: async () => ({
 		collection: (name: string) => ({
-			updateOne: async (filter: Record<string, unknown>, update: { $set?: Record<string, unknown>; $setOnInsert?: Record<string, unknown> }) => {
+			updateOne: async (filter: Record<string, unknown>, update: { $set?: Record<string, unknown>; $unset?: Record<string, unknown>; $setOnInsert?: Record<string, unknown> }) => {
 				const stored = documents.get(name) ?? [];
 				documents.set(name, stored);
 				const find = () => stored.find((document) => Object.entries(filter).every(([key, value]) => document[key] === value));
@@ -91,6 +91,7 @@ vi.mock('../../../../lib/server/mongodb', () => ({
 				}
 				const next = existing ?? { ...filter, ...update.$setOnInsert };
 				Object.assign(next, update.$set);
+				for (const key of Object.keys(update.$unset ?? {})) delete next[key];
 				const schema = validators.get(name);
 				const errors = schema ? validate(next, schema, name) : [];
 				if (errors.length) throw new Error(`Document failed validation: ${errors.join('; ')}`);
@@ -183,5 +184,25 @@ describe('PUT /api/admin/state against the real collection validators', () => {
 
 		expect(documents.get('questions')).toHaveLength(1);
 		expect(documents.get('questions')?.[0]).toMatchObject({ surveyId: 'main-survey', prompt: { EN: 'Edited' } });
+	});
+	it('removes cleared display rules when an existing question is saved again', async () => {
+		const withRules = {
+			id: 'item-1',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Follow up',
+			required: false,
+			page: 0,
+			status: 'draft',
+			showWhen: { questionId: 'root', optionId: 'yes' },
+			skipWhen: { questionId: 'other-root', optionId: 'no' }
+		};
+		await save(adminState({ questions: [withRules] }));
+
+		const withoutRules = { ...withRules, showWhen: undefined, skipWhen: undefined };
+		await save(adminState({ questions: [withoutRules] }));
+
+		expect(documents.get('questions')?.[0]).not.toHaveProperty('showWhen');
+		expect(documents.get('questions')?.[0]).not.toHaveProperty('skipWhen');
 	});
 });

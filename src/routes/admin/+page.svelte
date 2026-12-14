@@ -27,7 +27,7 @@
 		X
 	} from '@lucide/svelte';
 	import { adminUi as t } from '../../lib/locales/en';
-	import { assignCentralAnswer, cloneQuestion as cloneQuestionModel, filterQuestions, getQuestionCategories, moveQuestion, updateQuestion, validateQuestion } from '../../lib/admin/admin-model';
+	import { assignCentralAnswer, cloneQuestion as cloneQuestionModel, createCloneIdFactory, filterQuestions, getDisplayRuleRoots, getQuestionCategories, moveQuestion, reconcileCentralAnswerUsage, updateQuestion, validateImportedPipedPrompts, validateQuestion } from '../../lib/admin/admin-model';
 	import { createSaveQueue } from '../../lib/admin/save-queue';
 	import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../../lib/survey/model';
 
@@ -59,9 +59,6 @@
 		{ id: 'answers', label: t.navAnswers },
 		{ id: 'results', label: t.navResults }
 	];
-	function collectAnswerIds(options: SurveyOption[] = []): string[] {
-		return options.flatMap((option) => [option.answerId, ...collectAnswerIds(option.subOptions)]).filter((id): id is string => Boolean(id));
-	}
 
 	let adminState = $state<AdminState>(initialAdminData.adminState as unknown as AdminState);
 	let activeView = $state<View>('overview');
@@ -186,11 +183,7 @@
 		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
 		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
-		const assignedAnswerIds = new Set(collectAnswerIds(updated.options));
-		adminState.answers = adminState.answers.map((answer) => {
-			const withoutQuestion = answer.usedBy.filter((questionId) => questionId !== updated.id);
-			return { ...answer, usedBy: assignedAnswerIds.has(answer.id) ? [...withoutQuestion, updated.id] : withoutQuestion };
-		});
+		adminState.answers = reconcileCentralAnswerUsage(adminState.answers, adminState.questions);
 		draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
 		feedback = t.questionSaved;
 		persist();
@@ -236,8 +229,7 @@
 	}
 
 	function displayRuleRoots(): AdminQuestion[] {
-		const draftIndex = adminState.questions.findIndex((question) => question.id === draft?.id);
-		return adminState.questions.slice(0, draftIndex).filter((question) => question.options?.length);
+		return getDisplayRuleRoots(adminState.questions, draft?.id);
 	}
 
 	function newDisplayCondition(): ShowWhenCondition {
@@ -311,9 +303,10 @@
 		}
 		const source = draft ?? selectedQuestion;
 		if (!source) return;
-		const clone = cloneQuestionModel(source, (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`) as AdminQuestion;
+		const clone = cloneQuestionModel(source, createCloneIdFactory(adminState.questions)) as AdminQuestion;
 		const sourceIndex = adminState.questions.findIndex((question) => question.id === source.id);
 		adminState.questions = [...adminState.questions.slice(0, sourceIndex + 1), clone, ...adminState.questions.slice(sourceIndex + 1)];
+		adminState.answers = reconcileCentralAnswerUsage(adminState.answers, adminState.questions);
 		chooseQuestion(clone);
 		activeView = 'questions';
 		questionMode = 'list';
@@ -440,6 +433,10 @@
 			};
 			issues.push(...validateQuestion(question).map((issue) => `row ${index + 2}: ${issue}`));
 			staged.push(question);
+		}
+		const pipedIssues = validateImportedPipedPrompts(staged, adminState.questions);
+		for (const [index, rowIssues] of pipedIssues.entries()) {
+			issues.push(...rowIssues.map((issue) => `row ${index + 2}: ${issue}`));
 		}
 		if (issues.length || staged.length === 0) {
 			importReport = `${t.importFailure} ${issues.join(' · ') || t.importRows + ': 0'}`;

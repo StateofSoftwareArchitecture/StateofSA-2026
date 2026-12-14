@@ -12,6 +12,28 @@ export interface QuestionUpdateResult {
 
 type AdminQuestion = SurveyQuestion & { status?: 'draft' | 'published' | 'retired' };
 type CloneIdKind = 'question' | 'option' | 'suboption';
+type CentralAnswer = { id: string; usedBy: string[] };
+
+export function reconcileCentralAnswerUsage<T extends CentralAnswer>(answers: T[], questions: SurveyQuestion[]): T[] {
+	const usedBy = new Map<string, string[]>();
+	for (const question of questions) {
+		const answerIds = collectOptionAnswerIds(question.options);
+		for (const answerId of answerIds) {
+			const questionIds = usedBy.get(answerId) ?? [];
+			if (!questionIds.includes(question.id)) questionIds.push(question.id);
+			usedBy.set(answerId, questionIds);
+		}
+	}
+	return answers.map((answer) => ({ ...answer, usedBy: usedBy.get(answer.id) ?? [] }));
+}
+
+function collectOptionAnswerIds(options?: SurveyOption[]): string[] {
+	return (options ?? []).flatMap((option) => [
+		...(option.answerId ? [option.answerId] : []),
+		...collectOptionAnswerIds(option.subOptions)
+	]);
+}
+
 
 export function assignCentralAnswer(
 	question: SurveyQuestion,
@@ -61,6 +83,11 @@ export function validateQuestion(question: SurveyQuestion, questions?: SurveyQue
 	];
 	return [...new Set(errors)];
 }
+export function validateImportedPipedPrompts(imported: SurveyQuestion[], existing: SurveyQuestion[]): string[][] {
+	const allQuestions = [...existing, ...imported];
+	return imported.map((question) => validatePipedPrompt(question, allQuestions));
+}
+
 
 function validateBasicQuestion(question: SurveyQuestion): string[] {
 	const errors: string[] = [];
@@ -107,6 +134,11 @@ function validateConditionShape(condition: ShowWhenCondition): string[] {
 	return errors;
 }
 
+export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string }>(questions: T[], draftId: string | undefined): T[] {
+	const draftIndex = questions.findIndex((question) => question.id === draftId);
+	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
+}
+
 export function filterQuestions<T extends SurveyQuestion>(questions: T[], search: string, category = ''): T[] {
 	const query = search.trim().toLowerCase();
 	return questions.filter((question) => {
@@ -122,6 +154,24 @@ export function getQuestionCategories(questions: SurveyQuestion[]): string[] {
 
 export function questionCategoryLabel(category: string): string {
 	return category.trim() || 'Uncategorized';
+}
+
+export function createCloneIdFactory(questions: SurveyQuestion[], randomId: () => string = () => crypto.randomUUID()): (kind: CloneIdKind) => string {
+	const usedIds = new Set<string>();
+	for (const question of questions) {
+		usedIds.add(question.id);
+		for (const option of flattenOptions(question.options)) usedIds.add(option.id);
+	}
+	return (kind) => {
+		let id = `${kind}-${randomId()}`;
+		while (usedIds.has(id)) id = `${kind}-${randomId()}`;
+		usedIds.add(id);
+		return id;
+	};
+}
+
+function flattenOptions(options?: SurveyOption[]): SurveyOption[] {
+	return (options ?? []).flatMap((option) => [option, ...flattenOptions(option.subOptions)]);
 }
 
 export function cloneQuestion<T extends AdminQuestion>(question: T, createId: (kind: CloneIdKind) => string = (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`): T {
@@ -171,6 +221,7 @@ function validateBranchCondition(
 	const controlling = questions.find((item) => item.id === condition.questionId);
 	if (!controlling) return ['branch-unknown-question'];
 	if (controlling.id === question.id) return ['branch-self-reference'];
+	if ('status' in controlling && controlling.status === 'retired') return ['branch-retired-question'];
 
 	const errors: string[] = [];
 	if ((indexById.get(controlling.id) ?? Number.MAX_SAFE_INTEGER) >= questionIndex) errors.push('branch-forward-reference');

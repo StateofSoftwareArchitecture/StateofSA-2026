@@ -138,7 +138,7 @@ function matchesShowWhen(
 	return rule.mode === 'any' ? matches.some(Boolean) : matches.every(Boolean);
 }
 
-export function applyAnswer(
+	export function applyAnswer(
 	questions: SurveyQuestion[],
 	answers: AnswerMap,
 	questionId: string,
@@ -147,19 +147,28 @@ export function applyAnswer(
 	const question = questions.find((item) => item.id === questionId);
 	if (!question) return answers;
 
-	const next = { ...answers, [questionId]: normalizeAnswer(question, answer) };
+	return cleanupHiddenAnswers(questions, { ...answers, [questionId]: normalizeAnswer(question, answer) });
+}
+
+export function clearAnswer(questions: SurveyQuestion[], answers: AnswerMap, questionId: string): AnswerMap {
+	const next = { ...answers };
+	delete next[questionId];
+	return cleanupHiddenAnswers(questions, next);
+}
+
+function cleanupHiddenAnswers(questions: SurveyQuestion[], answers: AnswerMap): AnswerMap {
 	let changed = true;
 	while (changed) {
 		changed = false;
-		const visible = new Set(getVisibleQuestions(questions, next).map((item) => item.id));
-		for (const id of Object.keys(next)) {
+		const visible = new Set(getVisibleQuestions(questions, answers).map((item) => item.id));
+		for (const id of Object.keys(answers)) {
 			if (!visible.has(id)) {
-				delete next[id];
+				delete answers[id];
 				changed = true;
 			}
 		}
 	}
-	return next;
+	return answers;
 }
 
 export const detailMaxLength = 120;
@@ -259,7 +268,8 @@ function hasValidValue(question: SurveyQuestion, answer: Answer): boolean {
 	if (answer.detail && answer.detail.length > detailMaxLength) return false;
 	if (question.type === 'currency') return isCurrencyCode(answer.value) && isCurrencyAmount(answer.amount);
 	if (question.type === 'multi') {
-		if (!Array.isArray(answer.value) || answer.value.length === 0) return false;
+		if (!Array.isArray(answer.value)) return false;
+		if (answer.value.length === 0) return !question.required;
 		return normalizeMultiSelection(question, answer.value).length === answer.value.length;
 	}
 	if (question.type === 'scale') {
