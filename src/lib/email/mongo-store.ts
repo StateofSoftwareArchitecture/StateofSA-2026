@@ -81,8 +81,7 @@ export async function loadEligibleRecipients(database: Db): Promise<EmailRecipie
 	const accounts = await database.collection('accounts').find({
 		active: { $ne: false },
 		roles: 'participant',
-		notificationOptIn: true,
-		providerIdentities: { $exists: true }
+		notificationOptIn: true
 	}).toArray();
 	const eligible = getEligibleRecipients(accounts as Array<Record<string, unknown>>);
 	const accountById = new Map(accounts.map((account) => [String(account.id), account]));

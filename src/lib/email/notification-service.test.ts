@@ -102,13 +102,14 @@ const accounts = [
 ];
 
 describe('notification recipient eligibility', () => {
-	it('requires active participant OAuth accounts and explicit opt-in for every provider', () => {
+	it('requires active participant accounts and explicit opt-in, including legacy accounts without provider identities', () => {
 		const eligible = getEligibleRecipients(accounts);
 
 		expect(eligible.map((recipient) => recipient.id)).toEqual([
 			'google-account',
 			'proton-account',
-			'custom-account'
+			'custom-account',
+			'non-oauth'
 		]);
 	});
 });
@@ -124,7 +125,7 @@ describe('NotificationService', () => {
 
 		expect(first.every((result) => result.status === 'sent')).toBe(true);
 		expect(duplicate.every((result) => result.status === 'skipped')).toBe(true);
-		expect(provider.messages).toHaveLength(3);
+		expect(provider.messages).toHaveLength(4);
 		expect(provider.messages[0]?.html).toContain('/unsubscribe?token=google-token');
 	});
 
