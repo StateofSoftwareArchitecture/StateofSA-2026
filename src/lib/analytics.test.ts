@@ -6,6 +6,7 @@ import {
 	setAnalyticsConsent,
 	type AnalyticsStorage
 } from './analytics';
+import { analyticsUi } from './locales/en';
 
 function createStorage(): AnalyticsStorage {
 	const values = new Map<string, string>();
@@ -63,33 +64,32 @@ describe('analytics privacy boundary', () => {
 		);
 	});
 
-	it('sends only privacy-safe page and acquisition data after consent', () => {
+	it('sends only public page and coarse referrer data after consent', () => {
 		const gtag = vi.fn();
 		const client = createAnalyticsClient({ measurementId: 'G-TEST123', consent: 'granted', gtag });
 
 		client?.trackPageView({
-			url: 'https://survey.example/survey?email=person@example.com&utm_source=newsletter&utm_medium=email&utm_campaign=spring',
-			title: 'Survey',
+			url: 'https://survey.example/about?email=person@example.com&utm_source=newsletter&utm_medium=email&utm_campaign=Alice',
+			title: 'Alice',
 			referrer: 'https://search.example/results?q=person@example.com'
 		});
 
 		expect(gtag).toHaveBeenCalledWith('event', 'page_view', {
-			page_path: '/survey',
-			page_location: 'https://survey.example/survey',
-			page_title: 'Survey',
-			page_referrer: 'https://search.example',
-			source: 'newsletter',
-			medium: 'email',
-			campaign: 'spring'
+			page_path: '/about',
+			page_location: 'https://survey.example/about',
+			page_referrer: 'https://search.example'
 		});
 		const pageViewCall = gtag.mock.calls.find(([command, eventName]) => command === 'event' && eventName === 'page_view');
+		expect(JSON.stringify(pageViewCall)).not.toContain('Alice');
 		expect(JSON.stringify(pageViewCall)).not.toContain('person@example.com');
 	});
 
-	it('does not track account or administration paths that may contain identifiers', () => {
+	it('does not track authenticated survey, account, or administration paths', () => {
 		const gtag = vi.fn();
 		const client = createAnalyticsClient({ measurementId: 'G-TEST123', consent: 'granted', gtag });
 
+		expect(client?.trackPageView({ url: 'https://survey.example/survey' })).toBe(false);
+		expect(client?.trackPageView({ url: 'https://survey.example/survey?preview=1' })).toBe(false);
 		expect(client?.trackPageView({ url: 'https://survey.example/profile/results/participant-123' })).toBe(false);
 		expect(gtag).toHaveBeenCalledTimes(1);
 	});
@@ -99,31 +99,30 @@ describe('analytics privacy boundary', () => {
 		const client = createAnalyticsClient({ measurementId: 'G-TEST123', consent: 'granted', gtag });
 
 		client?.trackPageView({
-			url: 'https://survey.example/survey?email=person@example.com&utm_source=newsletter#token-123',
-			title: 'Survey'
+			url: 'https://survey.example/about?email=person@example.com&utm_source=newsletter#token-123',
+			title: 'Alice'
 		});
 
 		expect(gtag).toHaveBeenCalledWith('event', 'page_view', expect.objectContaining({
-			page_path: '/survey',
-			page_location: 'https://survey.example/survey'
+			page_path: '/about',
+			page_location: 'https://survey.example/about'
 		}));
 		const pageViewCall = gtag.mock.calls.find(([command, eventName]) => command === 'event' && eventName === 'page_view');
 		expect(JSON.stringify(pageViewCall)).not.toContain('person@example.com');
 		expect(JSON.stringify(pageViewCall)).not.toContain('token-123');
 	});
 
-	it('drops identifier-like campaign values while retaining safe acquisition data', () => {
+	it('does not send campaign values from public page URLs', () => {
 		const gtag = vi.fn();
 		const client = createAnalyticsClient({ measurementId: 'G-TEST123', consent: 'granted', gtag });
 
 		client?.trackPageView({
-			url: 'https://survey.example/survey?utm_source=member-123456789&utm_medium=email&utm_campaign=550e8400-e29b-41d4-a716-446655440000'
+			url: 'https://survey.example/about?utm_source=member-123456789&utm_medium=email&utm_campaign=Alice'
 		});
 
 		expect(gtag).toHaveBeenCalledWith('event', 'page_view', {
-			page_path: '/survey',
-			page_location: 'https://survey.example/survey',
-			medium: 'email'
+			page_path: '/about',
+			page_location: 'https://survey.example/about'
 		});
 	});
 
@@ -132,13 +131,13 @@ describe('analytics privacy boundary', () => {
 		const client = createAnalyticsClient({ measurementId: 'G-TEST123', consent: 'granted', gtag });
 
 		client?.trackPageView({
-			url: 'https://survey.example/survey',
+			url: 'https://survey.example/about',
 			referrer: 'https://member-123.example.com/results?email=person@example.com#token'
 		});
 
 		expect(gtag).toHaveBeenCalledWith('event', 'page_view', {
-			page_path: '/survey',
-			page_location: 'https://survey.example/survey',
+			page_path: '/about',
+			page_location: 'https://survey.example/about',
 			page_referrer: 'https://example.com'
 		});
 	});
@@ -151,6 +150,16 @@ describe('analytics privacy boundary', () => {
 		expect(client?.trackPageView({ url: 'https://survey.example/admin?utm_source=newsletter' })).toBe(false);
 		expect(client?.trackPageView({ url: 'https://survey.example/login?returnTo=%2Fprofile' })).toBe(false);
 		expect(gtag).toHaveBeenCalledTimes(1);
+	});
+
+	it('exposes an explicit analytics disclosure for the consent UI', () => {
+		expect(analyticsUi.consentDescription).toContain('Google Analytics');
+		expect(analyticsUi.consentDescription).toContain('page paths');
+		expect(analyticsUi.consentDescription).toContain('coarse referrer domain');
+		expect(analyticsUi.consentDescription).toContain('survey responses');
+		expect(analyticsUi.consentDescription).toContain('account details');
+		expect(analyticsUi.consentPrivacyLink).toBe('Read the analytics privacy details');
+		expect(analyticsUi.consentPrivacyHref).toBe('/about#analytics-privacy');
 	});
 
 	it('clears the provider disable flag when consent is granted again', () => {

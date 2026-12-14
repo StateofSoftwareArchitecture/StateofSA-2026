@@ -82,6 +82,15 @@ export const surveyUi = {
 	reviewSectionLabel: 'Survey response section'
 } as const;
 
+export const analyticsUi = {
+	consentEyebrow: 'Privacy choices',
+	consentHeading: 'Help us improve the survey site',
+	consentDescription:
+		'We use optional Google Analytics on public pages. If you opt in, we send page paths and a coarse referrer domain; we do not send survey responses, account details, names, email addresses, or cross-site identifiers.',
+	consentPrivacyLink: 'Read the analytics privacy details',
+	consentPrivacyHref: '/about#analytics-privacy'
+} as const;
+
 export const surveySections = [
 	{ id: 'context', title: 'Context', subtitle: 'Your role and environment' },
 	{ id: 'practice', title: 'Practice', subtitle: 'How architecture work happens' },

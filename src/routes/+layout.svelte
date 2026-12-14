@@ -11,6 +11,7 @@
 		type AnalyticsConsent,
 		type AnalyticsStorage
 	} from '../lib/analytics';
+	import { analyticsUi } from '../lib/locales/en';
 	import LoginButton from '#lib/components/LoginButton.svelte';
 	import LogoutButton from '#lib/components/LogoutButton.svelte';
 	import Profile from '#lib/components/Profile.svelte';
@@ -41,7 +42,6 @@
 		lastTrackedPath = pathKey;
 		analyticsClient.trackPageView({
 			url,
-			title: document.title,
 			referrer: document.referrer
 		});
 	}
@@ -148,11 +148,11 @@
 		bind:this={consentDialog}
 	>
 		<div>
-			<p class="eyebrow">Privacy choices</p>
-			<h2 id="analytics-consent-heading">Help us improve the survey site</h2>
+			<p class="eyebrow">{analyticsUi.consentEyebrow}</p>
+			<h2 id="analytics-consent-heading">{analyticsUi.consentHeading}</h2>
 			<p id="analytics-consent-description">
-				We use optional, privacy-safe analytics to understand which pages are useful and how visitors find the survey.
-				Analytics stays off until you opt in; we do not send names, email addresses, or cross-site identifiers.
+				{analyticsUi.consentDescription}
+				<a href={analyticsUi.consentPrivacyHref}>{analyticsUi.consentPrivacyLink}</a>
 			</p>
 		</div>
 		<div class="analytics-consent-actions">

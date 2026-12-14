@@ -17,11 +17,7 @@ export interface AnalyticsPageViewInput {
 export interface AnalyticsPageView {
 	page_path: string;
 	page_location: string;
-	page_title?: string;
 	page_referrer?: string;
-	source?: string;
-	medium?: string;
-	campaign?: string;
 }
 
 export type AnalyticsEvent = AnalyticsPageView;
@@ -50,8 +46,7 @@ const privacyConfig = {
 const publicAnalyticsPaths: Record<string, true> = {
 	'/': true,
 	'/about': true,
-	'/contact': true,
-	'/survey': true
+	'/contact': true
 };
 
 const multiLabelPublicSuffixes: Record<string, true> = {
@@ -142,19 +137,8 @@ export function createPageViewEvent(input: AnalyticsPageViewInput): AnalyticsPag
 		page_path: pagePath,
 		page_location: `${url.origin}${pagePath}`
 	};
-	const title = sanitizeText(input.title);
 	const referrer = sanitizeReferrer(input.referrer);
-	if (title) pageView.page_title = title;
 	if (referrer) pageView.page_referrer = referrer;
-
-	for (const [parameter, field] of [
-		['utm_source', 'source'],
-		['utm_medium', 'medium'],
-		['utm_campaign', 'campaign']
-	] as const) {
-		const value = sanitizeCampaignValue(url.searchParams.get(parameter));
-		if (value) pageView[field] = value;
-	}
 
 	return pageView;
 }
@@ -178,20 +162,6 @@ function parseUrl(value: URL | string): URL | null {
 	} catch {
 		return null;
 	}
-}
-
-function sanitizeText(value: string | undefined): string | undefined {
-	if (!value) return undefined;
-	const normalized = value.trim();
-	if (!/^[\w .,:;!?()/'"&+/-]{1,200}$/u.test(normalized)) return undefined;
-	return looksLikeIdentifier(normalized) ? undefined : normalized;
-}
-
-function sanitizeCampaignValue(value: string | null): string | undefined {
-	if (!value) return undefined;
-	const normalized = value.trim();
-	if (!/^[A-Za-z][A-Za-z0-9 ._-]{0,99}$/.test(normalized)) return undefined;
-	return looksLikeIdentifier(normalized) ? undefined : normalized;
 }
 
 function sanitizeReferrer(value: string | undefined): string | undefined {

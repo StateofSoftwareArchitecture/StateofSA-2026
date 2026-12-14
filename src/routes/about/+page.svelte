@@ -27,6 +27,17 @@
 	</article>
 </section>
 
+<section id="analytics-privacy" class="method-section">
+	<div>
+		<p class="eyebrow">Analytics privacy</p>
+		<h2>What Google Analytics receives</h2>
+	</div>
+	<div>
+		<p>If you opt in, this site sends Google Analytics the paths of public pages you visit and a coarse referrer domain.</p>
+		<p>It does not send survey responses or account details. Analytics is off until you choose Allow analytics, and you can change that choice from Privacy settings.</p>
+	</div>
+</section>
+
 <section class="method-section">
 	<div>
 		<p class="eyebrow">Methodology</p>
