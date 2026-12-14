@@ -7,21 +7,8 @@ type AccountRecord = {
 	active?: unknown;
 	roles?: unknown;
 	notificationOptIn?: unknown;
-	providerIdentities?: unknown;
 	unsubscribeToken?: unknown;
 };
-
-function hasOAuthIdentity(value: unknown): boolean {
-	if (!Array.isArray(value)) return false;
-	return value.some((identity) => isOAuthIdentity(identity));
-}
-
-function isOAuthIdentity(identity: unknown): boolean {
-	if (typeof identity === 'string') return identity.trim().length > 0;
-	if (!identity || typeof identity !== 'object') return false;
-	const provider = (identity as Record<string, unknown>).provider;
-	return typeof provider === 'string' && provider.trim().length > 0;
-}
 
 function accountId(account: AccountRecord): string {
 	return typeof account.id === 'string' || typeof account.id === 'number' ? String(account.id) : '';
@@ -37,8 +24,7 @@ function isEligibleAccount(account: AccountRecord): boolean {
 		Boolean(accountEmail(account)) &&
 		account.active !== false &&
 		roles.includes('participant') &&
-		account.notificationOptIn === true &&
-		hasOAuthIdentity(account.providerIdentities);
+		account.notificationOptIn === true;
 }
 
 function toRecipient(account: AccountRecord): EmailRecipient | null {
