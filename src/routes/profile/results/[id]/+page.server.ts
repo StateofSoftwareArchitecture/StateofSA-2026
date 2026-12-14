@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../../../lib/server/mongodb';
+import { normalizeQuestionCategory } from '../../../../lib/admin/admin-model';
 import type { Answer, SurveyQuestion } from '../../../../lib/survey/model';
 
 export const prerender = false;
@@ -32,7 +33,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.toArray();
 	const questions = questionDocuments.map((question) => ({
 		id: String(question.id),
-		category: String(question.category ?? ''),
+		category: normalizeQuestionCategory(question.category),
 		type: question.type as SurveyQuestion['type'],
 		prompt: localizedText(question.prompt),
 		options: Array.isArray(question.options) ? question.options : []

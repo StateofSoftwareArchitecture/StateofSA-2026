@@ -20,6 +20,13 @@ describe('admin document mapping', () => {
 
 		expect(document).toMatchObject({ id: 'q1', category: 'Practice' });
 	});
+	it('uses Uncategorized for missing and blank question categories', () => {
+		for (const category of [undefined, '', '   ']) {
+			const document = toQuestionDocument({ id: 'q1', type: 'shortText', category, prompt: 'Question' }, 0);
+
+			expect(document).toMatchObject({ id: 'q1', category: 'Uncategorized' });
+		}
+	});
 
 	it('stores central answer text as a localized object', () => {
 		expect(toCentralAnswerDocument({ id: 'a1', text: 'Yes', active: true, usedBy: ['q1'] })).toEqual({
