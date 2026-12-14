@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
+import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
 import type { SurveyQuestion } from '../../lib/survey/model';
 
 export const prerender = false;
@@ -48,12 +49,17 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		};
 	}
 
-	const launch = survey.expectedLaunchDate;
-	if (launch) {
+	if (resolveSurveyAvailability({
+		status: survey.status,
+		expectedLaunchDate: survey.expectedLaunchDate
+	}) !== 'open') {
+		const launch = survey.expectedLaunchDate;
 		const launchDate = launch instanceof Date ? launch : new Date(String(launch));
-		if (!Number.isNaN(launchDate.getTime()) && launchDate > new Date()) {
-			return { routeMode: 'waiting' as const, expectedLaunchDate: launch.toISOString?.().slice(0, 10) ?? String(launch), questions: [] };
-		}
+		return {
+			routeMode: 'waiting' as const,
+			expectedLaunchDate: launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''),
+			questions: []
+		};
 	}
 
 	const documents = await database.collection('questions').find({ status: 'published', surveyId: String(survey.id) }).sort({ page: 1, displayPosition: 1 }).toArray();

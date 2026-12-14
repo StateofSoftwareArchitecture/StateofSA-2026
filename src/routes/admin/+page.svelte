@@ -29,6 +29,7 @@
 	import { adminUi as t } from '../../lib/locales/en';
 	import { assignCentralAnswer, cloneQuestion as cloneQuestionModel, createCloneIdFactory, filterQuestions, getDisplayRuleRoots, getQuestionCategories, moveQuestion, reconcileCentralAnswerUsage, updateQuestion, validateImportedPipedPrompts, validateQuestion } from '../../lib/admin/admin-model';
 	import { createSaveQueue } from '../../lib/admin/save-queue';
+	import { saveDraftBeforePreview } from '../../lib/admin/preview';
 	import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../../lib/survey/model';
 
 	type View = 'overview' | 'users' | 'questions' | 'answers' | 'results';
@@ -174,19 +175,19 @@
 		persist();
 	}
 
-	function saveQuestionDraft() {
-		if (!draft) return;
+	function saveQuestionDraft(): Promise<boolean> {
+		if (!draft) return Promise.resolve(false);
 		const result = updateQuestion(draft, {}, adminState.locked);
 		if (result.error) {
 			feedback = t.lockedMessage;
-			return;
+			return Promise.resolve(false);
 		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
 		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
 		adminState.answers = reconcileCentralAnswerUsage(adminState.answers, adminState.questions);
 		draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
 		feedback = t.questionSaved;
-		persist();
+		return persist();
 	}
 
 	function changeDraftType(type: QuestionType) {
@@ -390,10 +391,11 @@
 				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
 				return;
 			}
-			saveQuestionDraft();
 		}
-		// The preview page reads drafts from the database, so the save must finish first.
-		if (await persist()) window.location.assign('/survey?preview=1');
+		await saveDraftBeforePreview(
+			draft ? () => saveQuestionDraft() : persist,
+			() => window.location.assign('/survey?preview=1')
+		);
 	}
 
 	function saveLaunchDate() {
@@ -589,7 +591,7 @@
 				{#if adminState.locked}<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockedMessage}</span></div>{/if}
 				<div class="question-toolbar">
 					<div class="segmented" aria-label="Question view"><button class={{ active: questionMode === 'list' }} type="button" aria-pressed={questionMode === 'list'} onclick={() => questionMode = 'list'}><ListChecks size={15} aria-hidden="true" />{t.questionList}</button><button class={{ active: questionMode === 'flow' }} type="button" aria-pressed={questionMode === 'flow'} onclick={() => questionMode = 'flow'}><GitBranch size={15} aria-hidden="true" />{t.questionFlow}</button></div>
-					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="filter-field" for="question-category">{t.questionCategory}<select id="question-category" value={questionCategory} onchange={(event) => questionCategory = event.currentTarget.value}><option value="">{t.allCategories}</option>{#each questionCategories as category (category)}<option value={category}>{category}</option>{/each}</select></label><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={adminState.locked} /></label><button class="action-button primary-action small-screen-create" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
+					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="filter-field" for="question-category">{t.questionCategory}<select id="question-category" value={questionCategory} onchange={(event) => questionCategory = event.currentTarget.value}><option value="">{t.allCategories}</option>{#each questionCategories as category (category)}<option value={category}>{category}</option>{/each}</select></label><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={adminState.locked} /></label><button class="action-button secondary-action" type="button" onclick={previewSurvey}><Eye size={15} aria-hidden="true" />{t.previewSurvey}</button><button class="action-button primary-action small-screen-create" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
 				</div>
 				<p class="import-help">{t.importHelp}</p>
 				{#if importReport}<div class={['import-report', { 'import-error': importReport.startsWith(t.importFailure) }]} role="status"><span>{importReport}</span><button type="button" aria-label="Dismiss import report" onclick={() => importReport = ''}><X size={15} aria-hidden="true" /></button></div>{/if}
