@@ -19,7 +19,10 @@ WORKDIR /app
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    PORT=4175
+    PORT=4175 \
+    EMAIL_PROVIDER="" \
+    RESEND_API_KEY="" \
+    EMAIL_FROM="State of Software Architecture <no-reply@example.com>"
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=builder /app/build ./build
