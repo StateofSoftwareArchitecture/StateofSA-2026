@@ -219,7 +219,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		const issues = validateQuestion(draft);
 		if (issues.length) {
 			feedback = `${t.validationFailed} ${issues.join(' · ')}`;
-			return;
+			return Promise.resolve(false);
 		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
 		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
