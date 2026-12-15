@@ -16,6 +16,9 @@
 		type SurveyOption,
 		type SurveyQuestion
 	} from '../../lib/survey/model';
+	import { submitParticipantResponse } from '../../lib/survey/submission';
+
+	const participantLoginPath = '/login?redirectTo=/survey';
 
 	let { data }: PageProps = $props();
 	const initialSurveyData = untrack(() => data);
@@ -32,9 +35,9 @@
 	let participantId = $state('');
 	let optionOrders = $state<Record<string, string[]>>({});
 	let scaleOrders = $state<Record<string, number[]>>({});
-	let hasSavedDemo = $state(false);
 	let validationVisible = $state(false);
 	let selectionMessage = $state('');
+	let submissionError = $state(false);
 	let scrollProgress = $state(0);
 	let questionList = $state<HTMLElement | null>(null);
 
@@ -109,13 +112,14 @@
 		return result;
 	}
 
-	function startDemo() {
+	function startSurvey() {
 		if (routeMode === 'waiting') return;
 		participantId = routeMode === 'preview' ? '' : crypto.randomUUID();
 		answers = {};
 		optionOrders = createOptionOrders();
 		scaleOrders = createScaleOrders();
 		currentPage = 0;
+		submissionError = false;
 		stage = 'survey';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
@@ -275,7 +279,7 @@
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	async function completeDemo() {
+	async function submitSurvey() {
 		if (routeMode === 'preview') return;
 		const invalid = validatePage(visibleQuestions, answers);
 		if (invalid.length) {
@@ -286,13 +290,13 @@
 			return;
 		}
 		if (routeMode === 'participant') {
-			const response = await fetch('/survey', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ participantRandomId: participantId, responses: answers })
+			if (!data.isAuthenticated) return;
+			const submitted = await submitParticipantResponse(fetch, {
+				participantRandomId: participantId,
+				responses: answers
 			});
-			if (!response.ok) {
-				selectionMessage = t.appError;
+			if (!submitted) {
+				submissionError = true;
 				return;
 			}
 		}
@@ -300,14 +304,14 @@
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	function resetDemo() {
+	function resetSurvey() {
 		answers = {};
 		participantId = '';
 		optionOrders = {};
 		scaleOrders = {};
 		currentPage = 0;
 		stage = 'intro';
-		hasSavedDemo = false;
+		submissionError = false;
 		validationVisible = false;
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
@@ -369,8 +373,8 @@
 </script>
 
 <svelte:head>
-	<title>Participant Survey Preview — {t.brand}</title>
-	<meta name="description" content="Interactive local preview of the State of Software Architecture survey engine." />
+	<title>{routeMode === 'preview' ? t.previewPageTitle : t.participantPageTitle} — {t.brand}</title>
+	<meta name="description" content={routeMode === 'preview' ? t.previewPageDescription : t.participantPageDescription} />
 </svelte:head>
 
 <svelte:window onscroll={updateScrollPosition} onbeforeunload={handleExit} />
@@ -384,7 +388,7 @@
 	<div class="survey-topline">
 		<a class="survey-back-link" href="/">← <span>Home</span></a>
 		<div class="survey-product-label"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>{t.brand}</div>
-		<span class="demo-chip">{routeMode === 'preview' ? t.draftPreviewLabel : t.demoLabel}</span>
+		<span class="demo-chip">{routeMode === 'preview' ? t.draftPreviewLabel : t.participantLabel}</span>
 	</div>
 
 	{#if routeMode === 'waiting'}
@@ -402,16 +406,16 @@
 			<div class="intro-copy">
 				<p class="eyebrow">{routeMode === 'preview' ? t.draftPreviewLabel : t.introEyebrow}</p>
 				<h1>{t.introTitle}</h1>
-				<p class="intro-summary">{t.introSummary}</p>
+				<p class="intro-summary">{routeMode === 'preview' ? t.previewIntroSummary : t.introSummary}</p>
 				<div class="intro-facts"><span>◷ {t.introTime}</span><span>{t.introQuestions}</span></div>
-				<button class="button primary" type="button" onclick={startDemo}>{routeMode === 'preview' ? t.previewDraftAction : hasSavedDemo ? t.resumeDemo : t.startDemo} <span aria-hidden="true">→</span></button>
+				<button class="button primary" type="button" onclick={startSurvey} disabled={routeMode === 'participant' && !data.isAuthenticated}>{routeMode === 'preview' ? t.previewDraftAction : t.startSurvey} <span aria-hidden="true">→</span></button>
+				{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
 			</div>
 			<aside class="intro-privacy">
-				<p class="eyebrow">{t.introPrivacyTitle}</p>
+				<p class="eyebrow">{routeMode === 'preview' ? t.previewPrivacyTitle : t.introPrivacyTitle}</p>
 				<p>{routeMode === 'preview' ? t.previewPrivacy : t.introPrivacy}</p>
 				<div class="privacy-rule"></div>
-				<p class="prototype-notice">{t.prototypeNotice}</p>
-				{#if hasSavedDemo}<button class="quiet-button" type="button" onclick={resetDemo}>{t.resetDemo}</button>{/if}
+				<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
 			</aside>
 		</div>
 	{:else if stage === 'survey'}
@@ -553,6 +557,7 @@
 				</div>
 				<div class="survey-controls">
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
+					{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
 					<span>{t.sectionProgress.replace('{done}', String(sectionProgress[currentPage].done)).replace('{total}', String(sectionProgress[currentPage].total))}</span>
 					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
@@ -562,7 +567,11 @@
 		<section class="review-screen" aria-labelledby="review-title">
 			<p class="eyebrow">Final check</p>
 			<h1 id="review-title">{t.reviewTitle}</h1>
-			<p class="review-intro">{t.reviewSummary}</p>
+			<p class="review-intro">{routeMode === 'preview' ? t.previewReviewSummary : t.reviewSummary}</p>
+		{#if routeMode === 'participant' && !data.isAuthenticated}
+			<p class="prototype-notice">{t.signInRequired}</p>
+			<a class="button secondary" href={participantLoginPath}>{t.signInToSubmit}</a>
+		{/if}
 			{#each activeSections as section, index (section.id)}
 				<section class="review-section" aria-label={`${section.title} ${t.reviewSectionLabel}`}>
 					<div class="review-section-head"><div><span class="eyebrow">Section 0{index + 1}</span><h2>{section.title}</h2></div><button class="text-action" type="button" onclick={() => editSection(index)}>{t.editSection} →</button></div>
@@ -571,8 +580,9 @@
 					{/each}
 				</section>
 			{/each}
-			<div class="review-actions"><button class="quiet-button" type="button" onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" onclick={completeDemo}>{t.submitDemo} <span aria-hidden="true">→</span></button>{/if}</div>
-			<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.prototypeNotice}</p>
+			{#if submissionError}<div class="validation-summary" role="alert">{t.submissionFailure}</div>{/if}
+			<div class="review-actions"><button class="quiet-button" type="button" onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" onclick={submitSurvey}>{t.submitResponse} <span aria-hidden="true">→</span></button>{/if}</div>
+			<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
 		</section>
 	{:else}
 		<section class="completion-screen" aria-labelledby="complete-title">
@@ -582,7 +592,7 @@
 			<p>{t.completeSummary}</p>
 			<div class="completion-id"><span>{t.participantId}</span><strong>{participantId}</strong></div>
 			<div class="completion-id"><span>{t.responseStatus}</span><strong>{t.resultSaved}</strong></div>
-			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetDemo}>{t.startOver}</button></div>
+			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetSurvey}>{t.startOver}</button></div>
 		</section>
 	{/if}
 	{/if}

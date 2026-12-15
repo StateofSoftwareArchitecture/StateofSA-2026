@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const database = await getDatabase();
 	if (preview) {
 		const documents = await database.collection('questions').find({ status: { $ne: 'retired' } }).sort({ page: 1, displayPosition: 1 }).toArray();
-		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map(toQuestion) };
+		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
 	}
 
 	const survey = await database.collection('surveys').findOne({ status: { $in: ['published', 'active'] } }, { sort: { updatedAt: -1 } });
@@ -44,7 +44,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		return {
 			routeMode: 'waiting' as const,
 			expectedLaunchDate: typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '',
-			questions: []
+			questions: [],
+			isAuthenticated: Boolean(locals.user)
 		};
 	}
 
@@ -57,10 +58,11 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		return {
 			routeMode: 'waiting' as const,
 			expectedLaunchDate: launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''),
-			questions: []
+			questions: [],
+			isAuthenticated: Boolean(locals.user)
 		};
 	}
 
 	const documents = await database.collection('questions').find({ status: 'published', surveyId: String(survey.id) }).sort({ page: 1, displayPosition: 1 }).toArray();
-	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map(toQuestion) };
+	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
 };

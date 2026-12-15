@@ -20,14 +20,16 @@
 		RotateCcw,
 		Search,
 		ShieldCheck,
+		Sparkles,
 		TriangleAlert,
 		Upload,
 		Users,
 		X
 	} from '@lucide/svelte';
 	import { adminUi as t } from '../../lib/locales/en';
-	import { assignCentralAnswer, moveQuestion, updateQuestion, validateQuestion } from '../../lib/admin/admin-model';
+	import { assignCentralAnswer, createSampleQuestions, moveQuestion, updateQuestion, validateQuestion } from '../../lib/admin/admin-model';
 	import { createSaveQueue } from '../../lib/admin/save-queue';
+	import { saveDraftBeforePreview } from '../../lib/admin/preview';
 	import type { QuestionType, SurveyOption, SurveyQuestion } from '../../lib/survey/model';
 
 	type View = 'overview' | 'users' | 'questions' | 'answers' | 'results';
@@ -173,12 +175,29 @@
 		persist();
 	}
 
-	function saveQuestionDraft() {
-		if (!draft) return;
+	function addSampleQuestions() {
+		if (adminState.locked) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		const firstPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
+		const samples = createSampleQuestions(crypto.randomUUID(), firstPage).map((question) => ({
+			...question,
+			status: 'draft' as const
+		}));
+		adminState.questions = [...adminState.questions, ...samples];
+		chooseQuestion(samples[0]);
+		activeView = 'questions';
+		questionMode = 'list';
+		persist();
+	}
+
+	function saveQuestionDraft(): Promise<boolean> {
+		if (!draft) return Promise.resolve(false);
 		const result = updateQuestion(draft, {}, adminState.locked);
 		if (result.error) {
 			feedback = t.lockedMessage;
-			return;
+			return Promise.resolve(false);
 		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
 		adminState.questions = adminState.questions.map((question) => question.id === updated.id ? updated : question);
@@ -189,7 +208,7 @@
 		});
 		draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
 		feedback = t.questionSaved;
-		persist();
+		return persist();
 	}
 
 	function changeDraftType(type: QuestionType) {
@@ -318,10 +337,11 @@
 				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
 				return;
 			}
-			saveQuestionDraft();
 		}
-		// The preview page reads drafts from the database, so the save must finish first.
-		if (await persist()) window.location.assign('/survey?preview=1');
+		await saveDraftBeforePreview(
+			draft ? () => saveQuestionDraft() : persist,
+			() => window.location.assign('/survey?preview=1')
+		);
 	}
 
 	function saveLaunchDate() {
@@ -468,7 +488,7 @@
 		<section class="admin-content">
 			<div class="page-heading">
 				<div><p class="eyebrow">{t.workspaceLabel}</p><h1>{sectionTitle}</h1><p>{sectionDescription}</p></div>
-				{#if activeView === 'questions'}<button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button>{/if}
+				{#if activeView === 'questions'}<div class="page-heading-actions"><button class="action-button secondary-action" type="button" disabled={adminState.locked} onclick={addSampleQuestions}><Sparkles size={16} aria-hidden="true" />{t.addSampleQuestions}</button><button class="action-button primary-action" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>{/if}
 			</div>
 
 			{#if adminState.locked}
@@ -513,7 +533,7 @@
 				{#if adminState.locked}<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockedMessage}</span></div>{/if}
 				<div class="question-toolbar">
 					<div class="segmented" aria-label="Question view"><button class={{ active: questionMode === 'list' }} type="button" aria-pressed={questionMode === 'list'} onclick={() => questionMode = 'list'}><ListChecks size={15} aria-hidden="true" />{t.questionList}</button><button class={{ active: questionMode === 'flow' }} type="button" aria-pressed={questionMode === 'flow'} onclick={() => questionMode = 'flow'}><GitBranch size={15} aria-hidden="true" />{t.questionFlow}</button></div>
-					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={adminState.locked} /></label><button class="action-button primary-action small-screen-create" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
+					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={adminState.locked} /></label><button class="action-button secondary-action" type="button" onclick={previewSurvey}><Eye size={15} aria-hidden="true" />{t.previewSurvey}</button><button class="action-button primary-action small-screen-create" type="button" disabled={adminState.locked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
 				</div>
 				<p class="import-help">{t.importHelp}</p>
 				{#if importReport}<div class={['import-report', { 'import-error': importReport.startsWith(t.importFailure) }]} role="status"><span>{importReport}</span><button type="button" aria-label="Dismiss import report" onclick={() => importReport = ''}><X size={15} aria-hidden="true" /></button></div>{/if}
@@ -609,7 +629,7 @@
 	.sidebar-label { margin:18px 10px 8px; color:#78858b; font-size:9px; text-transform:uppercase; letter-spacing:.16em; font-weight:800; }.admin-nav { display:grid; gap:4px; }.admin-nav button { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:1px solid transparent; background:none; color:#aeb7ba; text-align:left; font-size:12px; cursor:pointer; }.admin-nav button:hover { color:#fff; background:rgba(197,198,199,.05); }.admin-nav button.active { background:rgba(102,252,241,.08); color:#66fcf1; border-color:rgba(102,252,241,.17); }
 	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.return-link { display:flex; align-items:center; gap:8px; width:100%; padding:10px 6px; border:0; background:none; color:#9ea9ad; font-size:10px; cursor:pointer; }.return-link:hover { color:#66fcf1; }
 	.admin-main { min-width:0; }.admin-topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid rgba(197,198,199,.13); }.breadcrumb { display:flex; gap:10px; align-items:center; font-size:11px; color:#869196; }.breadcrumb strong { color:#fff; font-weight:700; }.topbar-actions { display:flex; align-items:center; gap:16px; }.save-state { color:#7f8e93; font-size:10px; }.lock-toggle { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid rgba(102,252,241,.25); background:rgba(102,252,241,.05); color:#66fcf1; font-size:10px; cursor:pointer; }.lock-toggle.locked { color:#f0b7a7; border-color:rgba(240,183,167,.3); background:rgba(240,183,167,.06); }
-	.admin-content { max-width:1540px; margin:0 auto; padding:34px clamp(20px,3vw,48px) 72px; }.page-heading { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:28px; }.page-heading h1 { margin:8px 0 7px; color:#fff; font-size:32px; letter-spacing:0; line-height:1.1; }.page-heading p:last-child { margin:0; font-size:12px; color:#aeb7ba; }.eyebrow { color:#66fcf1; text-transform:uppercase; letter-spacing:.15em; font-size:9px; font-weight:800; margin:0; }
+	.admin-content { max-width:1540px; margin:0 auto; padding:34px clamp(20px,3vw,48px) 72px; }.page-heading { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:28px; }.page-heading-actions { display:flex; gap:8px; flex-wrap:wrap; }.page-heading h1 { margin:8px 0 7px; color:#fff; font-size:32px; letter-spacing:0; line-height:1.1; }.page-heading p:last-child { margin:0; font-size:12px; color:#aeb7ba; }.eyebrow { color:#66fcf1; text-transform:uppercase; letter-spacing:.15em; font-size:9px; font-weight:800; margin:0; }
 	.action-button { min-height:36px; display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:0 12px; font-size:10px; font-weight:800; border:1px solid transparent; cursor:pointer; white-space:nowrap; }.action-button:disabled { opacity:.4; cursor:not-allowed; }.primary-action { color:#0b0c10; background:#66fcf1; }.primary-action:hover:not(:disabled) { background:#45a29e; }.secondary-action { color:#c5c6c7; background:transparent; border-color:rgba(197,198,199,.24); }.secondary-action:hover:not(:disabled) { border-color:#66fcf1; color:#66fcf1; }
 	.lock-banner,.feedback-banner { display:flex; align-items:center; gap:10px; padding:12px 14px; margin:0 0 18px; border:1px solid rgba(240,183,167,.24); background:rgba(240,183,167,.06); color:#e7c2b8; font-size:11px; }.feedback-banner { border-color:rgba(102,252,241,.2); background:rgba(102,252,241,.05); color:#66fcf1; }
 	.metric-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }.metric-panel,.panel { background:#11171d; border:1px solid rgba(197,198,199,.13); }.metric-panel { min-height:164px; padding:18px; position:relative; }.metric-icon { width:32px; height:32px; display:grid; place-items:center; color:#66fcf1; border:1px solid rgba(102,252,241,.2); }.metric-panel p { margin:14px 0 2px; font-size:10px; text-transform:uppercase; letter-spacing:.1em; }.metric-panel > strong { color:#fff; display:block; font-size:29px; line-height:1.25; }.metric-panel > strong.metric-word { color:#66fcf1; font-size:20px; }.metric-panel small { font-size:9px; color:#849197; }
@@ -624,6 +644,6 @@
 	.survey-publication-panel { margin-top:14px; }.survey-publication-panel > p { max-width:760px; margin:14px 0; color:#9ca8ac; font-size:11px; line-height:1.6; }.survey-publication-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px 14px; padding-top:14px; border-top:1px solid rgba(197,198,199,.13); }.survey-publication-controls > label { grid-column:1 / -1; color:#aeb7ba; font-size:10px; }.survey-publication-controls > input { width:min(260px,100%); color-scheme:dark; }.survey-publication-actions { grid-column:2; grid-row:2 / span 2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 	@media (max-width:760px) { .survey-publication-controls { grid-template-columns:1fr; }.survey-publication-actions { grid-column:1; grid-row:auto; justify-content:stretch; }.survey-publication-actions button { flex:1; } }
 	@media (max-width:1100px) { .admin-workspace { grid-template-columns:205px minmax(0,1fr); }.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.question-admin-layout { grid-template-columns:1fr; }.question-editor { max-width:none; }.question-toolbar { align-items:flex-start; flex-direction:column; }.question-toolbar-actions { width:100%; }.question-toolbar-actions .search-field { flex:1; }.small-screen-create { display:inline-flex; } }
-	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading > .action-button { align-self:stretch; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp: 2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }
+	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading-actions { width:100%; }.page-heading-actions .action-button { flex:1; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }
 	@media (max-width:480px) { .breadcrumb { font-size:9px; }.topbar-actions { gap:8px; }.save-state { display:none; }.lock-toggle { font-size:9px; }.metric-grid { grid-template-columns:1fr 1fr; gap:7px; }.metric-panel { min-height:140px; padding:12px; }.metric-panel > strong { font-size:24px; }.metric-panel > strong.metric-word { font-size:16px; }.metric-panel small { font-size:8px; }.metric-panel p { font-size:8px; }.table-toolbar { padding:10px; }.search-field { min-width:0; width:100%; }.table-note { align-items:flex-start; padding:0 10px; }.table-scroll table { min-width:620px; }.question-toolbar-actions .action-button { flex:1; }.segmented { width:100%; }.segmented button { flex:1; justify-content:center; }.list-heading { grid-template-columns:minmax(0,1fr) 68px 58px 46px; padding:0 6px; font-size:7px; }.question-admin-row { grid-template-columns:minmax(0,1fr) 68px 58px 46px; }.question-order { font-size:8px; }.question-row-text strong { font-size:9px; }.question-row-text small { font-size:7px; }.question-editor { padding:12px; }.editor-two-col { gap:6px; }.flow-panel { padding:12px 8px; }.flow-node { grid-template-columns:20px minmax(0,1fr) 42px; gap:6px; }.flow-node h3 { font-size:10px; }.flow-legend { justify-content:flex-start; gap:10px; font-size:8px; }.answer-create { padding:10px; flex-wrap:wrap; }.answer-create .action-button { width:100%; }.question-footer > div { flex-direction:column; }.question-footer > div button { width:100%; } }
 </style>
