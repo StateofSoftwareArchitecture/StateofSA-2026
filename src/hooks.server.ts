@@ -2,8 +2,8 @@ import { error, redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { getAuthenticatedUser } from './lib/server/auth';
 
-const protectedRoutes = new Set(['/survey', '/admin', '/api/admin/state', '/profile', '/profile/results/[id]']);
-const adminRoutes = new Set(['/admin', '/api/admin/state']);
+const protectedRoutes = new Set(['/survey', '/admin', '/api/admin/state', '/api/survey/launch-emails', '/profile', '/profile/results/[id]']);
+const adminRoutes = new Set(['/admin', '/api/admin/state', '/api/survey/launch-emails']);
 
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = await getAuthenticatedUser(event.cookies);
