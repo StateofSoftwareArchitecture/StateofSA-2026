@@ -34,6 +34,19 @@ nerdctl compose -p stateofsa-local -f compose.yml ps
 
 Both `app` and `mongo` should report `healthy`. Open `http://127.0.0.1:4177/`.
 
+### Optional Resend delivery
+
+The image declares empty email environment defaults, so delivery stays disabled unless enabled at runtime. Export the values before starting Compose; the API key is passed to the app container without being written into the image:
+
+```bash
+export EMAIL_PROVIDER=resend
+export RESEND_API_KEY='your-resend-api-key'
+export EMAIL_FROM='State of Software Architecture <no-reply@example.com>'
+podman compose -p stateofsa-local -f compose.yml up --build -d
+```
+
+Do not put the API key in `Containerfile`, `compose.yml`, or committed files. Verify only that the variable is present inside the running container; never print its value.
+
 ## Stop
 
 Use the same CLI used to start the stack:
