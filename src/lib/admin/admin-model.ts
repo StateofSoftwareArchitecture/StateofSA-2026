@@ -50,6 +50,68 @@ export function updateQuestion(
 	return { question: { ...question, ...patch, id: question.id } };
 }
 
+const sampleQuestionIdPrefix = 'sample';
+const sampleQuestionCategory = 'Sample questions';
+const sampleShortTextType = 'shortText' as const;
+const sampleSingleChoiceType = 'single' as const;
+const sampleScaleType = 'scale' as const;
+const sampleQuestionPageStep = 1;
+const sampleScalePageOffset = 2;
+const sampleScaleMinimum = 1;
+const sampleScaleMaximum = 5;
+const sampleShortTextPrompt = 'What is one architecture decision your team is revisiting?';
+const sampleSingleChoicePrompt = 'Which architecture style best describes your primary system?';
+const sampleScalePrompt = 'How confident are you in your current architecture direction?';
+const sampleScaleMinimumLabel = 'Not confident';
+const sampleScaleMaximumLabel = 'Very confident';
+const sampleShortTextSuffix = 'short-text';
+const sampleSingleChoiceSuffix = 'single-choice';
+const sampleScaleSuffix = 'scale';
+const sampleModularMonolithSuffix = 'modular-monolith';
+const sampleServicesSuffix = 'services';
+const sampleOtherSuffix = 'other';
+const sampleModularMonolithLabel = 'Modular monolith';
+const sampleServicesLabel = 'Distributed services';
+const sampleOtherLabel = 'Something else';
+
+export function createSampleQuestions(actionId: string, firstPage: number): SurveyQuestion[] {
+	return [
+		{
+			id: `${sampleQuestionIdPrefix}-${actionId}-${sampleShortTextSuffix}`,
+			category: sampleQuestionCategory,
+			type: sampleShortTextType,
+			prompt: sampleShortTextPrompt,
+			required: true,
+			page: firstPage
+		},
+		{
+			id: `${sampleQuestionIdPrefix}-${actionId}-${sampleSingleChoiceSuffix}`,
+			category: sampleQuestionCategory,
+			type: sampleSingleChoiceType,
+			prompt: sampleSingleChoicePrompt,
+			required: true,
+			options: [
+				{ id: `${sampleQuestionIdPrefix}-${actionId}-${sampleModularMonolithSuffix}`, label: sampleModularMonolithLabel },
+				{ id: `${sampleQuestionIdPrefix}-${actionId}-${sampleServicesSuffix}`, label: sampleServicesLabel },
+				{ id: `${sampleQuestionIdPrefix}-${actionId}-${sampleOtherSuffix}`, label: sampleOtherLabel }
+			],
+			page: firstPage + sampleQuestionPageStep
+		},
+		{
+			id: `${sampleQuestionIdPrefix}-${actionId}-${sampleScaleSuffix}`,
+			category: sampleQuestionCategory,
+			type: sampleScaleType,
+			prompt: sampleScalePrompt,
+			required: true,
+			min: sampleScaleMinimum,
+			max: sampleScaleMaximum,
+			minLabel: sampleScaleMinimumLabel,
+			maxLabel: sampleScaleMaximumLabel,
+			page: firstPage + sampleScalePageOffset
+		}
+	];
+}
+
 export function validateQuestion(question: SurveyQuestion): string[] {
 	const errors: string[] = [];
 	if (!question.prompt.trim()) errors.push('prompt');

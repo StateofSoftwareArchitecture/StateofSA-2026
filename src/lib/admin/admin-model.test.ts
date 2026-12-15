@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignCentralAnswer, moveQuestion, updateQuestion, validateQuestion } from './admin-model';
+import { assignCentralAnswer, createSampleQuestions, moveQuestion, updateQuestion, validateQuestion } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
 
 const questions: SurveyQuestion[] = [
@@ -37,5 +37,27 @@ describe('admin question model', () => {
 	it('assigns a central answer without changing the persistent option ID', () => {
 		const result = assignCentralAnswer(questions[0], 'hybrid', 'answer-hybrid', 'Hybrid operating model');
 		expect(result.options?.[0]).toMatchObject({ id: 'hybrid', answerId: 'answer-hybrid', label: 'Hybrid operating model' });
+	});
+
+	it('creates three valid sample questions after the current last page', () => {
+		const samples = createSampleQuestions('action-123', 4);
+
+		expect(samples).toHaveLength(3);
+		expect(samples.map((question) => question.id)).toEqual([
+			'sample-action-123-short-text',
+			'sample-action-123-single-choice',
+			'sample-action-123-scale'
+		]);
+		expect(samples.map((question) => question.page)).toEqual([4, 5, 6]);
+		expect(samples.map((question) => question.type)).toEqual(['shortText', 'single', 'scale']);
+		expect(samples.every((question) => validateQuestion(question).length === 0)).toBe(true);
+	});
+
+	it('creates a distinct sample set for each action ID', () => {
+		const first = createSampleQuestions('action-1', 2);
+		const second = createSampleQuestions('action-2', 2);
+		const ids = [...first, ...second].map((question) => question.id);
+
+		expect(new Set(ids).size).toBe(ids.length);
 	});
 });

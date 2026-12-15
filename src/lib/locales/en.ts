@@ -270,6 +270,7 @@ export const adminUi = {
 	questionList: 'List',
 	questionFlow: 'Flow',
 	newQuestion: 'New question',
+	addSampleQuestions: 'Add sample questions',
 	importCsv: 'Import CSV',
 	importHelp: 'CSV columns: id, category, type, prompt, required, options. Separate option labels with |.',
 	importSuccess: 'CSV validated and added to the draft.',
