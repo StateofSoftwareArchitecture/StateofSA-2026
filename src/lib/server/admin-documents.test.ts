@@ -35,7 +35,7 @@ describe('admin document mapping', () => {
 	});
 	it('creates published question documents with the main survey identity', () => {
 		expect(toPublishedQuestionDocuments([{ id: 'q1', type: 'shortText', prompt: 'Draft', status: 'draft' }])).toEqual([
-			{ id: 'q1', type: 'shortText', prompt: { EN: 'Draft' }, status: 'published', surveyId: 'main-survey', required: false, displayPosition: 0 }
+			{ id: 'q1', type: 'shortText', prompt: { EN: 'Draft' }, status: 'published', category: 'Uncategorized', surveyId: 'main-survey', required: false, displayPosition: 0 }
 		]);
 	});
 
