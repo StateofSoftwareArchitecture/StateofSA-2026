@@ -20,6 +20,7 @@ services:
       PORT: 4175
       MONGODB_URI: mongodb://mongo:27017
       MONGODB_DB: stateofsa-2026-stg
+      SEED_DEMO_DATA: "true"
       AUTH_BASE_URL: http://localhost:4177
       EMAIL_PROVIDER: "${EMAIL_PROVIDER:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"

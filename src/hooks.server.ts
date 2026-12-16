@@ -1,11 +1,16 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { getAuthenticatedUser } from './lib/server/auth';
+import { getDatabase } from './lib/server/mongodb';
+import { seedDemoAccountsIfEmpty } from './lib/server/demo-accounts';
 
 const protectedRoutes = new Set(['/survey', '/admin', '/admin/team', '/api/admin/state', '/api/survey/launch-emails', '/profile', '/profile/results/[id]']);
 const adminRoutes = new Set(['/admin', '/admin/team', '/api/admin/state', '/api/survey/launch-emails']);
 
 export const handle: Handle = async ({ event, resolve }) => {
+	if (process.env.SEED_DEMO_DATA === 'true') {
+		await seedDemoAccountsIfEmpty(await getDatabase());
+	}
 	event.locals.user = await getAuthenticatedUser(event.cookies);
 
 	const routeId = event.route.id;
