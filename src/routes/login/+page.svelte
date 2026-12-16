@@ -43,6 +43,14 @@
 			<p class="form-error" role="status">Social sign-in is not configured yet. Please try again later.</p>
 		{/if}
 
+		{#if data.demoAuthEnabled}
+			<div class="demo-login">
+				<p class="eyebrow">Local demo access</p>
+				<a class="button secondary provider-button" href="/auth/demo/staff?redirectTo=%2Fadmin">Sign in as demo staff</a>
+				<a class="button secondary provider-button" href="/auth/demo/participant?redirectTo=%2Fprofile">Sign in as demo participant</a>
+			</div>
+		{/if}
+
 		<p class="privacy-note">Only a verified email address is used to create or match your participant account.</p>
 	</div>
 </section>
