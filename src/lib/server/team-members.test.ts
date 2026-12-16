@@ -24,12 +24,9 @@ describe('team member service', () => {
 		});
 	});
 
-	it('seeds exactly three members once and preserves an empty list after deletion', async () => {
+	it('returns an empty list when no members have been seeded', async () => {
 		const members = collection();
 		const database = { collection: () => members } as never;
-
-		expect(await listTeamMembers(database)).toHaveLength(3);
-		members.documents.splice(0, 3);
 
 		expect(await listTeamMembers(database)).toEqual([]);
 	});

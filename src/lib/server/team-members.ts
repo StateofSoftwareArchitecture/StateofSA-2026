@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from 'mongodb';
 import type { TeamMember, TeamMemberInput } from '../team';
-import { seedTeamMembers } from '../team';
 
 type TeamMemberDocument = TeamMember & { createdAt?: Date; updatedAt?: Date };
-const seedMarkerId = '__team_members_seeded__';
 
 type TeamMemberCollection = {
 	find: (filter?: Record<string, unknown>) => { sort: (sort: Record<string, number>) => { toArray: () => Promise<Record<string, unknown>[]> } };
@@ -36,28 +34,9 @@ function toTeamMember(document: Record<string, unknown>): TeamMember {
 	return { id: String(document.id), name: String(document.name), bio: String(document.bio) };
 }
 
-export async function seedTeamMembersIfEmpty(database: TeamDatabase): Promise<void> {
-	const collection = members(database);
-	const existing = await collection.find({}).sort({ createdAt: 1 }).toArray();
-	const hasMembers = existing.some((document) => document.id !== seedMarkerId);
-	const seeded = existing.some((document) => document.id === seedMarkerId);
-	if (seeded) return;
-	if (hasMembers) {
-		await collection.insertOne({ id: seedMarkerId, kind: 'seed-marker', createdAt: new Date() });
-		return;
-	}
-
-	const now = new Date();
-	for (const input of seedTeamMembers) {
-		await collection.insertOne({ id: randomUUID(), ...input, createdAt: now, updatedAt: now });
-	}
-	await collection.insertOne({ id: seedMarkerId, kind: 'seed-marker', createdAt: now });
-}
-
 export async function listTeamMembers(database: TeamDatabase): Promise<TeamMember[]> {
-	await seedTeamMembersIfEmpty(database);
 	const documents = await members(database).find({}).sort({ createdAt: 1 }).toArray();
-	return documents.filter((document) => document.id !== seedMarkerId).map(toTeamMember);
+	return documents.map(toTeamMember);
 }
 
 export async function createTeamMember(database: TeamDatabase, input: TeamMemberInput): Promise<TeamMember> {
