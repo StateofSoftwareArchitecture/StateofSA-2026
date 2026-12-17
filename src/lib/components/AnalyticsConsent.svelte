@@ -37,7 +37,7 @@
 	</aside>
 {/if}
 
-{#if consent !== 'unknown'}
+{#if consent !== 'unknown' && !showOptions}
 	<button
 		class="privacy-settings"
 		type="button"
