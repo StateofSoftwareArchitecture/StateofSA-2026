@@ -29,7 +29,8 @@
 		X
 	} from '@lucide/svelte';
 	import { adminUi as t } from '../../lib/locales/en';
-import {
+	import { adminPublish, adminSave } from '../../lib/analytics';
+	import {
 	assignCentralAnswer,
 	cloneQuestion as cloneQuestionModel,
 	createCloneIdFactory,
@@ -140,9 +141,11 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 			}
 			localChanges = true;
 			feedback = t.savedToDatabase;
+			adminSave('success');
 			return true;
 		} catch (cause) {
 			feedback = cause instanceof Error ? cause.message : t.saveFailure;
+			adminSave('failure');
 			return false;
 		}
 	});
@@ -387,7 +390,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		return issues.length === 0;
 	}
 
-	function publishDraft() {
+	async function publishDraft() {
 		if (adminState.locked) {
 			feedback = t.lockedMessage;
 			return;
@@ -395,11 +398,12 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (!validateAll()) return;
 		adminState.questions = adminState.questions.map((question) => question.status === 'retired' ? question : { ...question, status: 'published' });
 		if (draft) draft = { ...draft, status: 'published' };
-		persist();
-		feedback = t.questionPublished;
+		const saved = await persist();
+		adminPublish(saved ? 'success' : 'failure');
+		if (saved) feedback = t.questionPublished;
 	}
 
-	function publishSurvey() {
+	async function publishSurvey() {
 		if (adminState.locked) {
 			feedback = t.lockedMessage;
 			return;
@@ -419,8 +423,9 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 			.map((question) => ({ ...question }));
 		adminState.surveyPublished = true;
 		if (draft) draft = { ...draft, status: 'published' };
-		persist();
-		feedback = t.surveyPublished;
+		const saved = await persist();
+		adminPublish(saved ? 'success' : 'failure');
+		if (saved) feedback = t.surveyPublished;
 	}
 
 	async function previewSurvey() {

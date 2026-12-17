@@ -19,6 +19,7 @@
 		type SurveyQuestion
 	} from '../../lib/survey/model';
 	import { submitParticipantResponse } from '../../lib/survey/submission';
+	import { surveyCompletion, surveyStart } from '../../lib/analytics';
 
 	const participantLoginPath = '/login?redirectTo=/survey';
 
@@ -30,7 +31,7 @@
 	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
 	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
 	let activeQuestions = $state<SurveyQuestion[]>(initialSurveyData.questions);
-	let activeSections = $state<SurveySection[]>([...surveySections]);
+	const activeSections = $derived(createSections(activeQuestions));
 	let stage = $state<Stage>('intro');
 	let currentPage = $state(0);
 	let answers = $state<AnswerMap>({});
@@ -59,10 +60,6 @@
 			return { ...section, index, done, total: questions.length, complete: questions.length > 0 && done === questions.length };
 		})
 	);
-
-	$effect(() => {
-		activeSections = createSections(activeQuestions);
-	});
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
 		const lastPage = Math.max(0, ...questions.map((question) => question.page ?? 0));
@@ -123,6 +120,7 @@
 		currentPage = 0;
 		submissionError = false;
 		stage = 'survey';
+		if (routeMode === 'participant') surveyStart();
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
@@ -295,6 +293,7 @@
 			}
 		}
 		stage = 'complete';
+		surveyCompletion();
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
