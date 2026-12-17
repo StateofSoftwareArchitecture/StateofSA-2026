@@ -29,6 +29,5 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 	if (unauthorized) return unauthorized;
 
 	const deleted = await deleteTeamMember(await getDatabase(), params.id);
-	if (deleted === 'protected') return json({ error: 'Administrator users cannot be removed from the team' }, { status: 409 });
 	return deleted ? new Response(null, { status: 204 }) : json({ error: 'Team member not found' }, { status: 404 });
 };

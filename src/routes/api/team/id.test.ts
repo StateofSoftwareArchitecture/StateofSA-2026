@@ -45,7 +45,7 @@ describe('/api/team/:id', () => {
 		expect(fixture.collection.updateOne).toHaveBeenCalled();
 	});
 
-	it('refuses to delete an administrator account', async () => {
+	it('removes an administrator from the team without deleting the account', async () => {
 		const fixture = database();
 		const accountCollection = { findOne: vi.fn().mockResolvedValue({ id: 'member-1', roles: ['admin'], active: true }) };
 		const databaseWithAdmin = { collection: (name: string) => name === 'accounts' ? accountCollection : fixture.collection } as never;
@@ -53,8 +53,8 @@ describe('/api/team/:id', () => {
 
 		const response = await DELETE({ params: { id: 'member-1' }, locals: adminLocals } as never);
 
-		expect(response.status).toBe(409);
-		expect(fixture.collection.deleteOne).not.toHaveBeenCalled();
+		expect(response.status).toBe(204);
+		expect(fixture.collection.deleteOne).toHaveBeenCalledWith({ id: 'member-1' });
 	});
 
 	it('deletes a member for an administrator', async () => {

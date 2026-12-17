@@ -4,9 +4,9 @@ import type { TeamMember, TeamMemberInput } from '../team';
 
 type TeamMemberDocument = TeamMember & { createdAt?: Date; updatedAt?: Date };
 
-type TeamMemberCollection = {
+type Collection = {
 	find: (filter?: Record<string, unknown>) => { sort: (sort: Record<string, number>) => { toArray: () => Promise<Record<string, unknown>[]> } };
-	findOne: (filter: Record<string, unknown>) => Promise<TeamMemberDocument | null>;
+	findOne: (filter: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
 	insertOne: (document: Record<string, unknown>) => Promise<unknown>;
 	updateOne: (filter: Record<string, unknown>, update: Record<string, unknown>) => Promise<{ matchedCount: number }>;
 	deleteOne: (filter: Record<string, unknown>) => Promise<{ deletedCount: number }>;
@@ -14,8 +14,8 @@ type TeamMemberCollection = {
 
 type TeamDatabase = Pick<Db, 'collection'>;
 
-function members(database: TeamDatabase): TeamMemberCollection {
-	return database.collection('teamMembers') as unknown as TeamMemberCollection;
+function collection(database: TeamDatabase, name: string): Collection {
+	return database.collection(name) as unknown as Collection;
 }
 
 export function validateTeamMemberInput(input: unknown): Partial<Record<keyof TeamMemberInput, string>> {
@@ -27,35 +27,36 @@ export function validateTeamMemberInput(input: unknown): Partial<Record<keyof Te
 }
 
 function normalizeInput(input: TeamMemberInput): TeamMemberInput {
-	return { name: input.name.trim(), bio: input.bio.trim() };
+	return {
+		name: input.name.trim(),
+		bio: input.bio.trim(),
+		...(input.accountId?.trim() ? { accountId: input.accountId.trim() } : {})
+	};
 }
 
 function toTeamMember(document: Record<string, unknown>): TeamMember {
-	return { id: String(document.id), name: String(document.name), bio: String(document.bio) };
+	return {
+		id: String(document.id),
+		name: String(document.name),
+		bio: String(document.bio),
+		...(typeof document.accountId === 'string' ? { accountId: document.accountId, isAdministrator: true } : {})
+	};
 }
 
 export async function listTeamMembers(database: TeamDatabase): Promise<TeamMember[]> {
-	const [documents, administrators] = await Promise.all([
-		members(database).find({}).sort({ createdAt: 1 }).toArray(),
-		(database.collection('accounts') as unknown as TeamMemberCollection)
-			.find({ roles: 'admin', active: { $ne: false } })
-			.sort({ name: 1 })
-			.toArray()
-	]);
+	const documents = await collection(database, 'teamMembers').find({}).sort({ createdAt: 1 }).toArray();
+	return documents.map(toTeamMember);
+}
 
-	const administratorMembers = administrators.map((account) => ({
-		id: String(account.id),
-		name: String(account.name ?? account.email),
-		bio: typeof account.bio === 'string' ? account.bio : '',
-		isAdministrator: true
-	}));
-	const explicitMembers = documents.map(toTeamMember);
-	const seen = new Set<string>();
-	return [...administratorMembers, ...explicitMembers].filter((member) => {
-		if (seen.has(member.id)) return false;
-		seen.add(member.id);
-		return true;
-	});
+export async function listAvailableAdministrators(database: TeamDatabase): Promise<Array<{ id: string; name: string; email: string }>> {
+	const [administrators, members] = await Promise.all([
+		collection(database, 'accounts').find({ roles: 'admin', active: { $ne: false } }).sort({ name: 1 }).toArray(),
+		collection(database, 'teamMembers').find({ accountId: { $exists: true } }).sort({ createdAt: 1 }).toArray()
+	]);
+	const linked = new Set(members.map((member) => String(member.accountId)));
+	return administrators
+		.filter((account) => !linked.has(String(account.id)))
+		.map((account) => ({ id: String(account.id), name: String(account.name ?? account.email), email: String(account.email) }));
 }
 
 export async function createTeamMember(database: TeamDatabase, input: TeamMemberInput): Promise<TeamMember> {
@@ -63,8 +64,15 @@ export async function createTeamMember(database: TeamDatabase, input: TeamMember
 	const errors = validateTeamMemberInput(normalized);
 	if (Object.keys(errors).length) throw new TeamMemberValidationError(errors);
 
+	if (normalized.accountId) {
+		const account = await collection(database, 'accounts').findOne({ id: normalized.accountId, roles: 'admin', active: { $ne: false } });
+		if (!account) throw new TeamMemberAccountError('Administrator account not found');
+		const existing = await collection(database, 'teamMembers').findOne({ accountId: normalized.accountId });
+		if (existing) throw new TeamMemberAccountError('Administrator is already a team member');
+	}
+
 	const member: TeamMemberDocument = { id: randomUUID(), ...normalized, createdAt: new Date(), updatedAt: new Date() };
-	await members(database).insertOne(member);
+	await collection(database, 'teamMembers').insertOne(member);
 	return toTeamMember(member);
 }
 
@@ -73,27 +81,17 @@ export async function updateTeamMember(database: TeamDatabase, id: string, input
 	const errors = validateTeamMemberInput(normalized);
 	if (Object.keys(errors).length) throw new TeamMemberValidationError(errors);
 
-	const accounts = database.collection('accounts') as unknown as TeamMemberCollection;
-	const administrator = await accounts.findOne({ id, roles: 'admin', active: { $ne: false } });
-	if (administrator) {
-		const result = await accounts.updateOne({ id }, { $set: { ...normalized, updatedAt: new Date() } });
-		return result.matchedCount === 1 ? { id, ...normalized, isAdministrator: true } : null;
-	}
-
-	const result = await members(database).updateOne(
+	const result = await collection(database, 'teamMembers').updateOne(
 		{ id },
 		{ $set: { ...normalized, updatedAt: new Date() } }
 	);
 	if (result.matchedCount !== 1) return null;
-	const updated = await members(database).findOne({ id });
+	const updated = await collection(database, 'teamMembers').findOne({ id });
 	return updated ? toTeamMember(updated) : null;
 }
 
-export async function deleteTeamMember(database: TeamDatabase, id: string): Promise<boolean | 'protected'> {
-	const administrator = await (database.collection('accounts') as unknown as TeamMemberCollection).findOne({ id, roles: 'admin', active: { $ne: false } });
-	if (administrator) return 'protected';
-
-	const result = await members(database).deleteOne({ id });
+export async function deleteTeamMember(database: TeamDatabase, id: string): Promise<boolean> {
+	const result = await collection(database, 'teamMembers').deleteOne({ id });
 	return result.deletedCount === 1;
 }
 
@@ -102,3 +100,5 @@ export class TeamMemberValidationError extends Error {
 		super('Team member input is invalid');
 	}
 }
+
+export class TeamMemberAccountError extends Error {}

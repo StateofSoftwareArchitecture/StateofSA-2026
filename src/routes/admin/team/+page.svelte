@@ -2,10 +2,11 @@
 	import { onMount } from 'svelte';
 	import TeamMemberCard from '../../../lib/components/TeamMemberCard.svelte';
 	import TeamMemberForm from '../../../lib/components/TeamMemberForm.svelte';
-	import { fetchTeamMembers } from '../../../lib/team-client';
+	import { fetchAvailableAdministrators, fetchTeamMembers } from '../../../lib/team-client';
 	import type { TeamMember, TeamMemberInput } from '../../../lib/team';
 
 	let members = $state<TeamMember[]>([]);
+	let administrators = $state<Array<{ id: string; name: string; email: string }>>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let editing = $state<TeamMember | undefined>();
@@ -18,7 +19,7 @@
 		loading = true;
 		error = '';
 		try {
-			members = await fetchTeamMembers();
+			[members, administrators] = await Promise.all([fetchTeamMembers(), fetchAvailableAdministrators()]);
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : 'Unable to load team members';
 		} finally {
@@ -80,7 +81,7 @@
 		<div class="editor-card">
 			<h2>{editing ? 'Edit member' : 'Add member'}</h2>
 			{#key editing?.id ?? 'new'}
-				<TeamMemberForm member={editing} onsubmit={saveMember} oncancel={() => { formOpen = false; editing = undefined; }} />
+				<TeamMemberForm member={editing} {administrators} onsubmit={saveMember} oncancel={() => { formOpen = false; editing = undefined; }} />
 			{/key}
 			{#if saving}<p role="status">Saving…</p>{/if}
 		</div>
@@ -97,11 +98,8 @@
 					<TeamMemberCard {member} />
 					<div class="entry-actions">
 						<button class="button secondary" type="button" onclick={() => { editing = member; formOpen = true; }}>Edit</button>
-						{#if member.isAdministrator}
-							<span class="protected-label">Administrator account</span>
-						{:else}
-							<button class="button danger-button" type="button" onclick={() => removeMember(member)}>Delete</button>
-						{/if}
+						{#if member.isAdministrator}<span class="protected-label">Administrator account</span>{/if}
+						<button class="button danger-button" type="button" onclick={() => removeMember(member)}>Remove from team</button>
 					</div>
 				</div>
 			{/each}

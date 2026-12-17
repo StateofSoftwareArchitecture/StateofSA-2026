@@ -3,29 +3,43 @@
 
 	let {
 		member = undefined,
+		administrators = [],
 		onsubmit,
 		oncancel
 	}: {
 		member?: TeamMember;
+		administrators?: Array<{ id: string; name: string; email: string }>;
 		onsubmit: (input: TeamMemberInput) => void;
 		oncancel?: () => void;
 	} = $props();
 
 	let name = $state('');
 	let bio = $state('');
+	let accountId = $state('');
 
 	$effect(() => {
 		name = member?.name ?? '';
 		bio = member?.bio ?? '';
+		accountId = member?.accountId ?? '';
 	});
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
-		onsubmit({ name, bio });
+		onsubmit({ name, bio, ...(accountId ? { accountId } : {}) });
 	}
 </script>
 
 <form onsubmit={submit}>
+	{#if administrators.length && !member}
+		<label for="team-member-account">Administrator account (optional)</label>
+		<select id="team-member-account" bind:value={accountId}>
+			<option value="">No linked administrator</option>
+			{#each administrators as administrator (administrator.id)}
+				<option value={administrator.id}>{administrator.name} — {administrator.email}</option>
+			{/each}
+		</select>
+	{/if}
+
 	<label for="team-member-name">Name</label>
 	<input id="team-member-name" name="name" bind:value={name} required />
 
@@ -52,7 +66,8 @@
 	}
 
 	input,
-	textarea {
+	textarea,
+	select {
 		width: 100%;
 		box-sizing: border-box;
 		border: 1px solid var(--line);

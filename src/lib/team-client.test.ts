@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchTeamMembers } from './team-client';
+import { fetchAvailableAdministrators, fetchTeamMembers } from './team-client';
 
 describe('fetchTeamMembers', () => {
 	it('returns members from the team API', async () => {
@@ -7,6 +7,12 @@ describe('fetchTeamMembers', () => {
 
 		await expect(fetchTeamMembers(fetcher)).resolves.toEqual([{ id: 'one', name: 'Maya Chen', bio: 'Bio' }]);
 		expect(fetcher).toHaveBeenCalledWith('/api/team');
+	});
+
+	it('returns available administrator accounts', async () => {
+		const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ administrators: [{ id: 'admin-1', name: 'Staff Admin', email: 'staff@example.com' }] }), { status: 200 }));
+
+		await expect(fetchAvailableAdministrators(fetcher)).resolves.toEqual([{ id: 'admin-1', name: 'Staff Admin', email: 'staff@example.com' }]);
 	});
 
 	it('throws when the API fails', async () => {

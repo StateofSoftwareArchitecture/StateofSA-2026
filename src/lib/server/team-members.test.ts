@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createTeamMember, listTeamMembers, validateTeamMemberInput } from './team-members';
 
-function collection() {
-	const documents: Record<string, unknown>[] = [];
+function collection(initial: Record<string, unknown>[] = []) {
+	const documents: Record<string, unknown>[] = [...initial];
 	return {
 		documents,
 		find: () => ({ sort: () => ({ toArray: async () => documents }) }),
@@ -31,14 +31,11 @@ describe('team member service', () => {
 		expect(await listTeamMembers(database)).toEqual([]);
 	});
 
-	it('includes active administrator accounts as team members', async () => {
-		const team = collection();
-		const accounts = {
-			find: () => ({ sort: () => ({ toArray: async () => [{ id: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.', roles: ['admin'], active: true }] }) })
-		};
-		const database = { collection: (name: string) => name === 'accounts' ? accounts : team } as never;
+	it('includes an administrator only after explicit team membership', async () => {
+		const team = collection([{ id: 'member-1', accountId: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.' }]);
+		const database = { collection: () => team } as never;
 
-		expect(await listTeamMembers(database)).toContainEqual({ id: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.', isAdministrator: true });
+		expect(await listTeamMembers(database)).toContainEqual({ id: 'member-1', accountId: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.', isAdministrator: true });
 	});
 
 	it('creates a trimmed text-only member', async () => {

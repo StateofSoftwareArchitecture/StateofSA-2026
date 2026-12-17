@@ -4,6 +4,7 @@ import { getDatabase } from '../../../lib/server/mongodb';
 import {
 	createTeamMember,
 	listTeamMembers,
+	TeamMemberAccountError,
 	TeamMemberValidationError
 } from '../../../lib/server/team-members';
 
@@ -25,6 +26,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ member }, { status: 201 });
 	} catch (cause) {
 		if (cause instanceof TeamMemberValidationError) return json({ error: cause.fields }, { status: 400 });
+		if (cause instanceof TeamMemberAccountError) return json({ error: cause.message }, { status: 409 });
 		throw cause;
 	}
 };
