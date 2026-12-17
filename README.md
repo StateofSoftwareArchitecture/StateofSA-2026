@@ -66,6 +66,12 @@ Permanent profile deletion removes the account, linked social identities, and ac
 
 The full product requirements are documented in [specs/001-survey-platform/spec.md](specs/001-survey-platform/spec.md).
 
+## Documentation
+
+- [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
+- [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
+
 ## Routes
 
 - `/` — Public home page
