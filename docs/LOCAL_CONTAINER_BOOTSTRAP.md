@@ -47,6 +47,17 @@ podman compose -p stateofsa-local -f compose.yml up --build -d
 
 Do not put the API key in `Containerfile`, `compose.yml`, or committed files. Verify only that the variable is present inside the running container; never print its value.
 
+### Optional Sentry monitoring
+
+Export the public DSN before starting Compose to enable error monitoring and tracing without rebuilding the image:
+
+```bash
+export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+podman compose -p stateofsa-local -f compose.yml up -d
+```
+
+`PUBLIC_SENTRY_DSN` is public configuration, not a secret. This integration intentionally does not upload source maps. Never print or commit secret values.
+
 ## Stop
 
 Use the same CLI used to start the stack:

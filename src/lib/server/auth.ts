@@ -26,6 +26,8 @@ export type OAuthProfile = {
 	name: string;
 };
 
+const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 export class OAuthAccountError extends Error {}
 export class OAuthIdentityError extends Error {}
 
@@ -54,7 +56,6 @@ export function getAuth0ServerConfig(): Auth0ServerConfig | null {
 	if (!process.env.issuer_base_url || !clientId || !clientSecret || !baseUrl) return null;
 
 	const appUrl = new URL(baseUrl);
-	const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 	if (process.env.port && !appUrl.port && localHosts.has(appUrl.hostname)) {
 		appUrl.port = process.env.port;
 	}

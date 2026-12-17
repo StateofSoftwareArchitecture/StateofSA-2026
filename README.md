@@ -47,6 +47,17 @@ port=5173
 
 Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The Auth0 variable names may also be provided in uppercase (for example `ISSUER_BASE_URL`), which matters on case-sensitive Linux hosts. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
 
+## Error Monitoring
+
+Sentry error monitoring and server tracing are optional and disabled when `PUBLIC_SENTRY_DSN` is empty. The DSN is intentionally public configuration, not a secret:
+
+```sh
+export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+pnpm dev
+```
+
+The same variable can be exported before starting the Compose stack. This integration intentionally does not upload source maps; keep Sentry credentials and all other secret values out of `compose.yml`, images, logs, and committed files.
+
 ## Current Application
 
 This repository runs SvelteKit with the Node adapter. Survey, profile, and admin route loads read MongoDB server-side; survey submissions and admin mutations are sent to MongoDB-backed endpoints. The application database defaults to `stateofsa-2026-stg` and can be changed with `MONGODB_DB`. Sign-in sessions are stored in MongoDB and protected routes enforce participant or administrator access on the server.
