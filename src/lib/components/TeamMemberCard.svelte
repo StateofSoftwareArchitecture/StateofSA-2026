@@ -17,6 +17,8 @@
 
 	let { member }: { member: TeamMember } = $props();
 	const initials = $derived(member.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase());
+	let failedAvatarUrl = $state<string | undefined>();
+	const avatarUrl = $derived(member.avatarUrl);
 
 	function parseBio(value: string): BioBlock[] {
 		const blocks: BioBlock[] = [];
@@ -70,11 +72,19 @@
 		return blocks;
 	}
 
-	let bioBlocks = $derived(parseBio(member.bio || fallbackBio));
+	let bioBlocks = $derived(parseBio(member.bio?.trim() ? member.bio : fallbackBio));
+
+	function handleAvatarError() {
+		failedAvatarUrl = member.avatarUrl;
+	}
 </script>
 
 <article class="member-card">
-	<div class="member-avatar" aria-hidden="true">{initials}</div>
+	{#if avatarUrl && failedAvatarUrl !== avatarUrl}
+		<img class="member-avatar" src={avatarUrl} alt={member.name} width="72" height="72" onerror={handleAvatarError} />
+	{:else}
+		<div class="member-avatar" aria-hidden="true">{initials}</div>
+	{/if}
 	<h3>{member.name}</h3>
 	<div class="member-bio">
 		{#each bioBlocks as block}
@@ -117,6 +127,7 @@
 		font-size: 20px;
 		font-weight: 700;
 		letter-spacing: 0.08em;
+		object-fit: cover;
 	}
 
 	.member-card h3 {
