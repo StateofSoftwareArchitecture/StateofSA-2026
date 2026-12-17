@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import favicon from '#lib/assets/favicon.svg';
+	import AnalyticsConsent from '#lib/components/AnalyticsConsent.svelte';
 	import LoginButton from '#lib/components/LoginButton.svelte';
 	import LogoutButton from '#lib/components/LogoutButton.svelte';
 	import Profile from '#lib/components/Profile.svelte';
+	import { pageView, type AnalyticsRouteCategory } from '../lib/analytics';
 	import type { LayoutProps } from './$types';
 	import '../app.css';
 
@@ -14,6 +17,16 @@
 		menuOpen = !menuOpen;
 	}
 
+	function routeCategory(pathname: string): AnalyticsRouteCategory {
+		if (pathname === '/survey' || pathname.startsWith('/survey/')) return 'survey';
+		if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
+		return 'public';
+	}
+
+	afterNavigate(({ to }) => {
+		const pathname = to?.url.pathname ?? window.location.pathname;
+		pageView(routeCategory(pathname));
+	});
 </script>
 
 <svelte:head>
@@ -72,3 +85,5 @@
 	</div>
 	<p class="copyright">© 2026 State of Software Architecture</p>
 </footer>
+
+<AnalyticsConsent />
