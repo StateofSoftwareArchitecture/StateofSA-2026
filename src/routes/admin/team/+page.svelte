@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { BookOpenCheck, ChartColumn, LayoutDashboard, ListChecks, ShieldCheck, Users } from '@lucide/svelte';
+	import { BookOpenCheck, ChartColumn, LayoutDashboard, ListChecks, ShieldCheck, Users, UsersRound } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 	import TeamMemberCard from '../../../lib/components/TeamMemberCard.svelte';
 	import TeamMemberForm from '../../../lib/components/TeamMemberForm.svelte';
@@ -79,7 +79,7 @@
 			<a href="/admin"><ListChecks size={17} aria-hidden="true" /><span>Questions</span></a>
 			<a href="/admin"><BookOpenCheck size={17} aria-hidden="true" /><span>Answers</span></a>
 			<a href="/admin"><ChartColumn size={17} aria-hidden="true" /><span>Results</span></a>
-			<a class="active" href="/admin/team" aria-current="page"><Users size={17} aria-hidden="true" /><span>Team members</span></a>
+			<a class="active" href="/admin/team" aria-current="page"><UsersRound size={17} aria-hidden="true" /><span>Team members</span></a>
 		</nav>
 		<div class="sidebar-bottom">
 			<div class="admin-identity"><span class="identity-mark"><ShieldCheck size={16} aria-hidden="true" /></span><span><strong>{data.user?.name ?? 'Administrator'}</strong><small>{data.user?.email ?? ''}</small></span></div>
