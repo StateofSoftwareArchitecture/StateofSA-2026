@@ -1,4 +1,27 @@
+import { normalizeQuestionCategory } from '../admin/admin-model';
+
 export const defaultSurveyId = 'main-survey';
+export const defaultSurveyTitle = 'State of Software Architecture Survey';
+export const surveyStatuses = {
+	draft: 'draft',
+	published: 'published',
+	active: 'active',
+	forthcoming: 'forthcoming'
+} as const;
+export const publishedSurveyStatuses = [surveyStatuses.published, surveyStatuses.active] as const;
+export const forthcomingSurveyStatuses = [surveyStatuses.draft, surveyStatuses.forthcoming] as const;
+export const publishedQuestionStatus = surveyStatuses.published;
+export const retiredQuestionStatus = 'retired' as const;
+export function toPublishedQuestionDocuments(questions: Array<Record<string, unknown>>): Record<string, unknown>[] {
+	return questions
+		.filter((question) => question.status !== retiredQuestionStatus)
+		.map((question, displayPosition) => ({
+			...toQuestionDocument({ ...question, surveyId: defaultSurveyId, status: publishedQuestionStatus }, displayPosition),
+			surveyId: defaultSurveyId,
+			status: publishedQuestionStatus
+		}));
+}
+
 
 export function localizedText(value: unknown): string {
 	if (value && typeof value === 'object') return String((value as Record<string, unknown>).EN ?? '');
@@ -17,7 +40,8 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 		description: question.description ? { EN: localizedText(question.description) } : undefined,
 		required: Boolean(question.required),
 		displayPosition,
-		status: question.status ?? 'draft'
+		status: question.status ?? surveyStatuses.draft,
+		category: normalizeQuestionCategory(question.category)
 	});
 }
 
