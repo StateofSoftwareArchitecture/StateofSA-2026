@@ -36,6 +36,7 @@
 	<nav id="main-navigation" class={{ open: menuOpen }} aria-label="Primary navigation">
 		<a href="/">Home</a>
 		<a href="/about">About</a>
+		<a href="/team">Team</a>
 		<a href="/contact">Contact</a>
 		{#if data.user}
 			<Profile />
@@ -66,9 +67,10 @@
 	</div>
 	<div class="footer-links">
 		<a href="/about">About</a>
+		<a href="/team">Team</a>
 		<a href="/contact">Contact</a>
 		<a href="/survey">Survey portal</a>
-		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a>{/if}
+		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a><a href="/admin/team">Team management</a>{/if}
 	</div>
 	<p class="copyright">© 2026 State of Software Architecture</p>
 </footer>
