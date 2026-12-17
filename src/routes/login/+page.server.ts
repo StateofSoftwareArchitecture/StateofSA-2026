@@ -25,6 +25,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	return {
 		providers: getConfiguredOAuthProviders(),
 		auth0Configured: Boolean(getAuth0ServerConfig()),
+		demoAuthEnabled: process.env.DEMO_AUTH === 'true',
 		redirectTo: isSafeReturnPath(requestedReturnPath) ? requestedReturnPath : '/profile',
 		errorMessage: errors[searchParams.get('error') ?? ''] ?? '',
 		statusMessage: messages[searchParams.get('status') ?? ''] ?? ''
