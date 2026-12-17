@@ -1,7 +1,7 @@
 import { building } from '$app/env';
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-import { getAuth0ServerConfig, getConfiguredOAuthProviders, isLocalDemoAuthEnabled, isSafeReturnPath } from '../../lib/server/auth';
+import { getAuth0ServerConfig, getConfiguredOAuthProviders, isSafeReturnPath } from '../../lib/server/auth';
 
 const errors: Record<string, string> = {
 	oauth_denied: 'Sign-in was cancelled or declined by the provider. You can try again.',
@@ -25,7 +25,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	return {
 		providers: getConfiguredOAuthProviders(),
 		auth0Configured: Boolean(getAuth0ServerConfig()),
-		demoAuthEnabled: isLocalDemoAuthEnabled(url),
+		demoAuthEnabled: process.env.DEMO_AUTH === 'true',
 		redirectTo: isSafeReturnPath(requestedReturnPath) ? requestedReturnPath : '/profile',
 		errorMessage: errors[searchParams.get('error') ?? ''] ?? '',
 		statusMessage: messages[searchParams.get('status') ?? ''] ?? ''

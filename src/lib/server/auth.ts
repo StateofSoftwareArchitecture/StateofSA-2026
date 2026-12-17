@@ -28,10 +28,6 @@ export type OAuthProfile = {
 
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-export function isLocalDemoAuthEnabled(url: URL): boolean {
-	return process.env.DEMO_AUTH === 'true' && localHosts.has(url.hostname);
-}
-
 export class OAuthAccountError extends Error {}
 export class OAuthIdentityError extends Error {}
 
