@@ -31,6 +31,16 @@ describe('team member service', () => {
 		expect(await listTeamMembers(database)).toEqual([]);
 	});
 
+	it('includes active administrator accounts as team members', async () => {
+		const team = collection();
+		const accounts = {
+			find: () => ({ sort: () => ({ toArray: async () => [{ id: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.', roles: ['admin'], active: true }] }) })
+		};
+		const database = { collection: (name: string) => name === 'accounts' ? accounts : team } as never;
+
+		expect(await listTeamMembers(database)).toContainEqual({ id: 'admin-1', name: 'Staff Admin', bio: 'Leads the study.', isAdministrator: true });
+	});
+
 	it('creates a trimmed text-only member', async () => {
 		const members = collection();
 		const member = await createTeamMember({ collection: () => members } as never, { name: ' Maya Chen ', bio: ' Researches architecture. ' });

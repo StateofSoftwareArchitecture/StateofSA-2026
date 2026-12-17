@@ -97,7 +97,11 @@
 					<TeamMemberCard {member} />
 					<div class="entry-actions">
 						<button class="button secondary" type="button" onclick={() => { editing = member; formOpen = true; }}>Edit</button>
-						<button class="button danger-button" type="button" onclick={() => removeMember(member)}>Delete</button>
+						{#if member.isAdministrator}
+							<span class="protected-label">Administrator account</span>
+						{:else}
+							<button class="button danger-button" type="button" onclick={() => removeMember(member)}>Delete</button>
+						{/if}
 					</div>
 				</div>
 			{/each}
@@ -154,6 +158,12 @@
 	.member-entry {
 		display: grid;
 		gap: 12px;
+	}
+
+	.protected-label {
+		align-self: center;
+		color: var(--accent);
+		font-size: 12px;
 	}
 
 	@media (max-width: 700px) {

@@ -8,7 +8,7 @@
 <article class="member-card">
 	<div class="member-avatar" aria-hidden="true">{initials}</div>
 	<h3>{member.name}</h3>
-	<p>{member.bio}</p>
+	<p>{member.bio || 'No bio has been added yet.'}</p>
 </article>
 
 <style>

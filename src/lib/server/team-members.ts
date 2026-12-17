@@ -35,8 +35,27 @@ function toTeamMember(document: Record<string, unknown>): TeamMember {
 }
 
 export async function listTeamMembers(database: TeamDatabase): Promise<TeamMember[]> {
-	const documents = await members(database).find({}).sort({ createdAt: 1 }).toArray();
-	return documents.map(toTeamMember);
+	const [documents, administrators] = await Promise.all([
+		members(database).find({}).sort({ createdAt: 1 }).toArray(),
+		(database.collection('accounts') as unknown as TeamMemberCollection)
+			.find({ roles: 'admin', active: { $ne: false } })
+			.sort({ name: 1 })
+			.toArray()
+	]);
+
+	const administratorMembers = administrators.map((account) => ({
+		id: String(account.id),
+		name: String(account.name ?? account.email),
+		bio: typeof account.bio === 'string' ? account.bio : '',
+		isAdministrator: true
+	}));
+	const explicitMembers = documents.map(toTeamMember);
+	const seen = new Set<string>();
+	return [...administratorMembers, ...explicitMembers].filter((member) => {
+		if (seen.has(member.id)) return false;
+		seen.add(member.id);
+		return true;
+	});
 }
 
 export async function createTeamMember(database: TeamDatabase, input: TeamMemberInput): Promise<TeamMember> {
@@ -54,16 +73,26 @@ export async function updateTeamMember(database: TeamDatabase, id: string, input
 	const errors = validateTeamMemberInput(normalized);
 	if (Object.keys(errors).length) throw new TeamMemberValidationError(errors);
 
+	const accounts = database.collection('accounts') as unknown as TeamMemberCollection;
+	const administrator = await accounts.findOne({ id, roles: 'admin', active: { $ne: false } });
+	if (administrator) {
+		const result = await accounts.updateOne({ id }, { $set: { ...normalized, updatedAt: new Date() } });
+		return result.matchedCount === 1 ? { id, ...normalized, isAdministrator: true } : null;
+	}
+
 	const result = await members(database).updateOne(
 		{ id },
 		{ $set: { ...normalized, updatedAt: new Date() } }
 	);
-	if (!('matchedCount' in result) || result.matchedCount !== 1) return null;
+	if (result.matchedCount !== 1) return null;
 	const updated = await members(database).findOne({ id });
 	return updated ? toTeamMember(updated) : null;
 }
 
-export async function deleteTeamMember(database: TeamDatabase, id: string): Promise<boolean> {
+export async function deleteTeamMember(database: TeamDatabase, id: string): Promise<boolean | 'protected'> {
+	const administrator = await (database.collection('accounts') as unknown as TeamMemberCollection).findOne({ id, roles: 'admin', active: { $ne: false } });
+	if (administrator) return 'protected';
+
 	const result = await members(database).deleteOne({ id });
 	return result.deletedCount === 1;
 }

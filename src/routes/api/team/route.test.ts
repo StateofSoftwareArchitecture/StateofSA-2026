@@ -23,7 +23,14 @@ function database(documents: Record<string, unknown>[] = []) {
 		updateOne: vi.fn(),
 		deleteOne: vi.fn()
 	};
-	return { database: { collection: () => collection } as never, collection };
+	const accounts = {
+		find: () => ({ sort: () => ({ toArray: vi.fn().mockResolvedValue([]) }) }),
+		findOne: vi.fn().mockResolvedValue(null),
+		insertOne: vi.fn(),
+		updateOne: vi.fn(),
+		deleteOne: vi.fn()
+	};
+	return { database: { collection: (name: string) => name === 'accounts' ? accounts : collection } as never, collection };
 }
 
 describe('/api/team', () => {
