@@ -7,6 +7,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	plugins: [
 		sentrySvelteKit({ autoUploadSourceMaps: false }),
+		svelteTesting(),
 		sveltekit({
 			adapter: adapter(),
 			tracing: { server: true },
