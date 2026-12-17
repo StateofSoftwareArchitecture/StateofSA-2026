@@ -7,6 +7,7 @@ vi.mock('../../../lib/server/mongodb', () => ({ getDatabase: vi.fn() }));
 vi.mock('../../../lib/server/auth', () => ({
 	createLoginSession: vi.fn(),
 	setLoginCookie: vi.fn(),
+	isLocalDemoAuthEnabled: (url: URL) => process.env.DEMO_AUTH === 'true' && url.hostname === 'localhost',
 	isSafeReturnPath: (path: string | undefined): path is string => Boolean(path?.startsWith('/') && !path.startsWith('//'))
 }));
 
@@ -45,5 +46,13 @@ describe('/auth/demo/:role', () => {
 		const response = await GET({ params: { role: 'participant' }, url: new URL('http://localhost/auth/demo/participant'), cookies: { set: vi.fn() } } as never);
 
 		expect(response.status).toBe(404);
+	});
+
+	it('rejects demo sign-in on a public hostname', async () => {
+		vi.mocked(getDatabase).mockResolvedValue(database({ id: 'demo-staff', active: true, roles: ['admin'] }));
+		const response = await GET({ params: { role: 'staff' }, url: new URL('https://survey.example.com/auth/demo/staff'), cookies: { set: vi.fn() } } as never);
+
+		expect(response.status).toBe(404);
+		expect(createLoginSession).not.toHaveBeenCalled();
 	});
 });
