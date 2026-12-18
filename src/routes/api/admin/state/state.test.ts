@@ -150,4 +150,52 @@ describe('PUT /api/admin/state persistence', () => {
 		expect(documents.get('questions')?.[0]).not.toHaveProperty('showWhen');
 		expect(documents.get('questions')?.[0]).not.toHaveProperty('skipWhen');
 	});
+
+	it('persists canonical category IDs for saved and published questions without changing question fields', async () => {
+		const question = {
+			id: 'category-question',
+			category: 'Legacy category',
+			categoryId: '  category-1  ',
+			type: 'shortText',
+			prompt: 'Keep this content',
+			description: 'Keep this description',
+			required: true,
+			page: 2,
+			status: 'published',
+			showWhen: { questionId: 'root', optionId: 'yes' },
+			skipWhen: { questionId: 'other-root', optionId: 'no' }
+		};
+
+		const response = await save(adminState({
+			questions: [question],
+			surveyPublished: true,
+			publishedQuestions: [question]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({
+			id: question.id,
+			category: question.category,
+			categoryId: 'category-1',
+			type: question.type,
+			prompt: { EN: question.prompt },
+			description: { EN: question.description },
+			required: question.required,
+			status: question.status,
+			displayPosition: 0,
+			showWhen: question.showWhen,
+			skipWhen: question.skipWhen
+		});
+		const publishedQuestions = documents.get('surveys')?.[0]?.publishedQuestions as Array<Record<string, unknown>> | undefined;
+		expect(publishedQuestions?.[0]).toMatchObject({
+			id: question.id,
+			category: question.category,
+			categoryId: 'category-1',
+			type: question.type,
+			status: 'published',
+			displayPosition: 0,
+			showWhen: question.showWhen,
+			skipWhen: question.skipWhen
+		});
+	});
 });
