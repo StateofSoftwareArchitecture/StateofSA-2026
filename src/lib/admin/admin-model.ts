@@ -33,6 +33,104 @@ export function questionCategoryLabel(category: string | undefined, fallback = '
 	return normalized || fallback;
 }
 
+export interface AdminCategory {
+	id: string;
+	name: string;
+	displayPosition: number;
+	system: boolean;
+	questionCount?: number;
+}
+
+export interface QuestionCategorySelection {
+	categoryId?: string;
+	category: string;
+}
+
+export function getQuestionCategorySelection(
+	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	categories: readonly AdminCategory[]
+): QuestionCategorySelection {
+	const byId = question.categoryId?.trim() ? categories.find((category) => category.id === question.categoryId?.trim()) : undefined;
+	const normalizedLegacyName = normalizeQuestionCategory(question.category);
+	const byName = categories.find((category) => normalizeQuestionCategory(category.name).toLowerCase() === normalizedLegacyName.toLowerCase());
+	const fallback = categories.find((category) => normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized') ?? categories[0];
+	const selected = byId ?? byName ?? fallback;
+	return selected
+		? { categoryId: selected.id, category: selected.name }
+		: { categoryId: question.categoryId?.trim() || undefined, category: normalizedLegacyName };
+}
+
+export function questionCategoryName(
+	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	categories: readonly AdminCategory[]
+): string {
+	return getQuestionCategorySelection(question, categories).category;
+}
+
+export function countQuestionsInCategory(
+	questions: readonly Pick<SurveyQuestion, 'category' | 'categoryId'>[],
+	category: Pick<AdminCategory, 'id' | 'name'>,
+	categories: readonly AdminCategory[]
+): number {
+	return questions.filter((question) => getQuestionCategorySelection(question, categories).categoryId === category.id).length;
+}
+
+export function setQuestionCategory<T extends SurveyQuestion>(
+	question: T,
+	categoryId: string,
+	categories: readonly AdminCategory[]
+): T {
+	const selected = categories.find((category) => category.id === categoryId);
+	return selected ? { ...question, categoryId: selected.id, category: selected.name } : question;
+}
+
+export function questionReferencesCategory(
+	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	category: Pick<AdminCategory, 'id' | 'name'>,
+	managedCategories: readonly Pick<AdminCategory, 'id'>[] = []
+): boolean {
+	const categoryId = question.categoryId?.trim();
+	if (categoryId === category.id) return true;
+	if (categoryId && managedCategories.some((managedCategory) => managedCategory.id === categoryId)) return false;
+	return normalizeQuestionCategory(question.category).toLowerCase() === normalizeQuestionCategory(category.name).toLowerCase();
+}
+
+export function categoryHasReferences(
+	category: Pick<AdminCategory, 'id' | 'name' | 'questionCount'>,
+	questions: readonly Pick<SurveyQuestion, 'category' | 'categoryId'>[],
+	draft?: Pick<SurveyQuestion, 'category' | 'categoryId'> | null,
+	managedCategories: readonly Pick<AdminCategory, 'id'>[] = []
+): boolean {
+	if ((category.questionCount ?? 0) > 0) return true;
+	if (questions.some((question) => questionReferencesCategory(question, category, managedCategories))) return true;
+	return draft ? questionReferencesCategory(draft, category, managedCategories) : false;
+}
+
+export function renameQuestionCategory<T extends SurveyQuestion>(
+	question: T,
+	category: Pick<AdminCategory, 'id' | 'name'>,
+	previousName: string,
+	managedCategories: readonly Pick<AdminCategory, 'id'>[] = []
+): T {
+	const categoryId = question.categoryId?.trim();
+	const legacyNameMatches = normalizeQuestionCategory(question.category).toLowerCase() === normalizeQuestionCategory(previousName).toLowerCase();
+	const staleOrMissingId = !categoryId || !managedCategories.some((managedCategory) => managedCategory.id === categoryId);
+	const matches = categoryId === category.id || (staleOrMissingId && legacyNameMatches);
+	return matches ? { ...question, categoryId: category.id, category: category.name } : question;
+}
+
+export function renameQuestionCategoryFilter(activeCategory: string, previousName: string, updatedName: string): string {
+	if (!activeCategory.trim()) return activeCategory;
+	return normalizeQuestionCategory(activeCategory).toLowerCase() === normalizeQuestionCategory(previousName).toLowerCase()
+		? updatedName
+		: activeCategory;
+}
+
+export function canDeleteCategory(category: Pick<AdminCategory, 'name' | 'system' | 'questionCount'>): boolean {
+	const isUncategorized = category.system && normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized';
+	return !isUncategorized && (category.questionCount ?? 0) === 0;
+}
+
 type AdminQuestion = SurveyQuestion & { status?: 'draft' | 'published' | 'retired' };
 type CloneIdKind = 'question' | 'option' | 'suboption';
 type CentralAnswer = { id: string; usedBy: string[] };
@@ -225,17 +323,36 @@ export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string
 	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
 }
 
-export function filterQuestions<T extends SurveyQuestion>(questions: T[], search: string, category = ''): T[] {
+export function resolveQuestionCategoryId(category: string | undefined, categories: readonly AdminCategory[]): string {
+	const value = category?.trim() ?? '';
+	if (!value) return '';
+	const byId = categories.find((item) => item.id === value);
+	if (byId) return byId.id;
+	const normalized = normalizeQuestionCategory(value).toLowerCase();
+	return categories.find((item) => normalizeQuestionCategory(item.name).toLowerCase() === normalized)?.id ?? '';
+}
+
+export function filterQuestions<T extends SurveyQuestion>(
+	questions: T[],
+	search: string,
+	category = '',
+	categories: readonly AdminCategory[] = []
+): T[] {
 	const query = search.trim().toLowerCase();
+	const categoryId = resolveQuestionCategoryId(category, categories);
 	return questions.filter((question) => {
-		const matchesCategory = !category || questionCategoryLabel(question.category) === category;
-		const haystack = `${question.id} ${question.prompt} ${question.category} ${question.type}`.toLowerCase();
+		const matchesCategory = !category
+			? true
+			: categories.length
+				? getQuestionCategorySelection(question, categories).categoryId === categoryId
+				: questionCategoryLabel(question.category) === category;
+		const haystack = `${question.id} ${question.prompt} ${questionCategoryName(question, categories)} ${question.type}`.toLowerCase();
 		return matchesCategory && (!query || haystack.includes(query));
 	});
 }
 
-export function getQuestionCategories(questions: SurveyQuestion[]): string[] {
-	return [...new Set(questions.map((question) => questionCategoryLabel(question.category)))].sort((left, right) => left.localeCompare(right));
+export function getQuestionCategories(questions: SurveyQuestion[], categories: readonly AdminCategory[] = []): string[] {
+	return [...new Set(questions.map((question) => questionCategoryName(question, categories)))].sort((left, right) => left.localeCompare(right));
 }
 
 export function createCloneIdFactory(questions: SurveyQuestion[], randomId: () => string = () => crypto.randomUUID()): (kind: CloneIdKind) => string {

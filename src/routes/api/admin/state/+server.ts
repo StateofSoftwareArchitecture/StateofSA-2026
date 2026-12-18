@@ -4,6 +4,7 @@ import { getDatabase } from '../../../../lib/server/mongodb';
 import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
 import { dispatchSurveyLaunchNotifications } from '../../../../lib/email/launch-notifications';
 import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
+import { acquireCategoryWriters, canonicalizeCategoryReferences, releaseCategoryWriters } from '../../../../lib/server/categories';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
@@ -11,7 +12,30 @@ export const PUT: RequestHandler = async ({ request }) => {
 	const existingSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId });
 
 	const questions = state.questions as Array<Record<string, unknown>>;
-	for (const [index, question] of questions.entries()) {
+	const incomingPublishedQuestions = Array.isArray(state.publishedQuestions)
+		? state.publishedQuestions as Array<Record<string, unknown>>
+		: [];
+	const canonicalQuestions = await canonicalizeCategoryReferences(database, questions, defaultSurveyId);
+	const canonicalPublishedQuestions = await canonicalizeCategoryReferences(database, incomingPublishedQuestions, defaultSurveyId);
+	if (!canonicalQuestions || !canonicalPublishedQuestions) {
+		return json(
+			{ saved: false, error: 'One or more category references could not be resolved' },
+			{ status: 409 }
+		);
+	}
+	const categoryWriters = await acquireCategoryWriters(
+		database,
+		[...canonicalQuestions, ...canonicalPublishedQuestions],
+		defaultSurveyId
+	);
+	if (!categoryWriters) {
+		return json(
+			{ saved: false, error: 'One or more categories are being deleted or are busy' },
+			{ status: 409 }
+		);
+	}
+	try {
+		for (const [index, question] of canonicalQuestions.entries()) {
 		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
 		const unset = Object.fromEntries(['showWhen', 'skipWhen'].filter((field) => !(field in document)).map((field) => [field, '']));
 		// The filter must match the unique index (surveyId, id) so MongoDB retries instead of failing when two saves insert the same question at once.
@@ -50,7 +74,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 			state.expectedLaunchDate
 		);
 		const publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
-			? toPublishedQuestionDocuments(state.publishedQuestions as Array<Record<string, unknown>>)
+			? toPublishedQuestionDocuments(canonicalPublishedQuestions)
 			: [];
 		const surveyTitle = typeof state.surveyTitle === 'string' && state.surveyTitle.trim()
 			? state.surveyTitle.trim()
@@ -92,11 +116,14 @@ export const PUT: RequestHandler = async ({ request }) => {
 		}
 	}
 
-	await database.collection('answerLocks').updateOne(
-		{surveyId: defaultSurveyId},
-		{$set: {surveyId: defaultSurveyId, locked: Boolean(state.locked), lockedAt: new Date(), updatedAt: new Date()}},
-		{upsert: true}
-	);
+		await database.collection('answerLocks').updateOne(
+			{surveyId: defaultSurveyId},
+			{$set: {surveyId: defaultSurveyId, locked: Boolean(state.locked), lockedAt: new Date(), updatedAt: new Date()}},
+			{upsert: true}
+		);
 
-	return json({ saved: true });
+		return json({ saved: true });
+	} finally {
+		await releaseCategoryWriters(database, categoryWriters, defaultSurveyId);
+	}
 };

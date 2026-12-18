@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	assignCentralAnswer,
+	canDeleteCategory,
+	categoryHasReferences,
 	cloneQuestion,
 	createCloneIdFactory,
 	createDraftQuestion,
@@ -8,10 +10,15 @@ import {
 	filterQuestions,
 	getDisplayRuleRoots,
 	getQuestionCategories,
+	getQuestionCategorySelection,
+	countQuestionsInCategory,
 	moveQuestion,
 	normalizeQuestionCategory,
 	questionCategoryLabel,
 	reconcileCentralAnswerUsage,
+	renameQuestionCategory,
+	renameQuestionCategoryFilter,
+	setQuestionCategory,
 	updateQuestion,
 	validateImportedPipedPrompts,
 	validateQuestion
@@ -141,15 +148,37 @@ describe('advanced question administration', () => {
 		expect(issues[3]).toEqual([]);
 	});
 
-	it('filters questions by both category and text and lists dynamic categories', () => {
+	it('filters questions by canonical category ID and text and lists dynamic categories', () => {
 		const questions: SurveyQuestion[] = [
-			{ id: 'one', category: 'Context', type: 'shortText', prompt: 'Architecture role' },
-			{ id: 'two', category: 'Practice', type: 'shortText', prompt: 'Architecture challenge' },
+			{ id: 'one', category: 'Context', categoryId: 'context', type: 'shortText', prompt: 'Architecture role' },
+			{ id: 'two', category: 'Practice', categoryId: 'practice', type: 'shortText', prompt: 'Architecture challenge' },
 			{ id: 'three', category: '', type: 'shortText', prompt: 'Career path' }
 		];
+		const categories = [
+			{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true },
+			{ id: 'context', name: 'Context', displayPosition: 1, system: false },
+			{ id: 'practice', name: 'Practice', displayPosition: 2, system: false }
+		];
 
-		expect(filterQuestions(questions, 'architecture', 'Practice').map((question) => question.id)).toEqual(['two']);
+		expect(filterQuestions(questions, 'architecture', 'practice', categories).map((question) => question.id)).toEqual(['two']);
 		expect(getQuestionCategories(questions)).toEqual(['Context', 'Practice', 'Uncategorized']);
+	});
+
+	it('keeps migrated questions visible when their category text is stale but category ID is canonical', () => {
+		const categories = [
+			{ id: 'practice', name: 'Practice', displayPosition: 1, system: false }
+		];
+		const migrated: SurveyQuestion = {
+			id: 'migrated',
+			category: 'Old practice name',
+			categoryId: 'practice',
+			type: 'shortText',
+			prompt: 'Architecture challenge'
+		};
+
+		expect(filterQuestions([migrated], '', 'practice', categories).map((question) => question.id)).toEqual(['migrated']);
+		expect(filterQuestions([migrated], 'Practice', '', categories).map((question) => question.id)).toEqual(['migrated']);
+		expect(getQuestionCategories([migrated], categories)).toEqual(['Practice']);
 	});
 
 	it('deep-clones a question tree with fresh IDs and draft status', () => {
@@ -214,6 +243,84 @@ const questions: SurveyQuestion[] = [
 	{ id: 'follow-up', category: 'Practice', type: 'shortText', prompt: 'What is difficult?', required: true, showWhen: { questionId: 'ownership', optionId: 'hybrid' } },
 	{ id: 'confidence', category: 'Practice', type: 'scale', prompt: 'How confident?', min: 1, max: 5, required: true }
 ];
+
+describe('admin category model', () => {
+	const categories = [
+		{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true, questionCount: 0 },
+		{ id: 'context', name: 'Context', displayPosition: 1, system: false, questionCount: 2 },
+		{ id: 'practice', name: 'Practice', displayPosition: 2, system: false, questionCount: 0 }
+	];
+
+	it('resolves a legacy question to its persisted category and synchronizes both fields', () => {
+		const selection = getQuestionCategorySelection({ category: ' Practice ', categoryId: undefined }, categories);
+
+		expect(selection).toEqual({ categoryId: 'practice', category: 'Practice' });
+	});
+
+	it('falls back legacy questions to Uncategorized when their category is not persisted', () => {
+		const selection = getQuestionCategorySelection({ category: 'Legacy section', categoryId: undefined }, categories);
+
+		expect(selection).toEqual({ categoryId: 'uncategorized', category: 'Uncategorized' });
+	});
+
+	it('applies a persisted category selection to both draft fields', () => {
+		const question = { id: 'q1', category: 'Context', categoryId: 'context', type: 'shortText' as const, prompt: 'Question' };
+		const updated = setQuestionCategory(question, 'practice', categories);
+
+		expect(updated).toMatchObject({ categoryId: 'practice', category: 'Practice' });
+	});
+
+	it('detects saved and unsaved references before deletion', () => {
+		const savedLegacy = { id: 'legacy', category: 'Practice', type: 'shortText' as const, prompt: 'Legacy' };
+		const savedById = { id: 'saved', category: 'Other', categoryId: 'practice', type: 'shortText' as const, prompt: 'Saved' };
+		const staleByName = { id: 'stale', category: 'Practice', categoryId: 'stale-id', type: 'shortText' as const, prompt: 'Stale' };
+		const draft = { id: 'draft', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Draft' };
+		const unrelated = { id: 'other', category: 'Other', type: 'shortText' as const, prompt: 'Other' };
+
+		expect(categoryHasReferences(categories[2], [savedLegacy], null)).toBe(true);
+		expect(categoryHasReferences(categories[2], [savedById], null)).toBe(true);
+		expect(categoryHasReferences(categories[2], [staleByName], null, categories)).toBe(true);
+		expect(categoryHasReferences(categories[2], [unrelated], draft)).toBe(true);
+		expect(categoryHasReferences(categories[2], [unrelated], null)).toBe(false);
+	});
+
+	it('updates both category fields for ID-backed, stale-ID, and legacy questions after a rename', () => {
+		const managedCategories = categories;
+		const renamed = { id: 'q1', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Question' };
+		const legacy = { id: 'q2', category: ' Practice ', type: 'shortText' as const, prompt: 'Legacy' };
+		const stale = { id: 'q3', category: 'Practice', categoryId: 'stale-id', type: 'shortText' as const, prompt: 'Stale' };
+		const other = { id: 'q4', category: 'Practice', categoryId: 'context', type: 'shortText' as const, prompt: 'Other' };
+
+		expect(renameQuestionCategory(renamed, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(legacy, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(stale, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(other, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toEqual(other);
+	});
+
+	it('rejects deletion of protected or used categories', () => {
+		expect(canDeleteCategory(categories[0])).toBe(false);
+		expect(canDeleteCategory(categories[1])).toBe(false);
+		expect(canDeleteCategory(categories[2])).toBe(true);
+	});
+	it('updates an active category filter when a rename changes only its letter case', () => {
+		expect(renameQuestionCategoryFilter('pRACTICE', 'Practice', 'Delivery')).toBe('Delivery');
+		expect(renameQuestionCategoryFilter('Other', 'Practice', 'Delivery')).toBe('Other');
+	});
+
+	it('derives a zero category count after moving its final question', () => {
+		const currentQuestions = [{ id: 'q1', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Question' }];
+		const movedQuestions = currentQuestions.map((question) => ({ ...question, category: 'Context', categoryId: 'context' }));
+
+		expect(countQuestionsInCategory(currentQuestions, categories[2], categories)).toBe(1);
+		expect(countQuestionsInCategory(movedQuestions, categories[2], categories)).toBe(0);
+	});
+
+	it('rejects deletion of protected or used categories', () => {
+		expect(canDeleteCategory(categories[0])).toBe(false);
+		expect(canDeleteCategory(categories[1])).toBe(false);
+		expect(canDeleteCategory(categories[2])).toBe(true);
+	});
+});
 
 describe('admin question model', () => {
 	it('rejects a move that places a branch question before its root', () => {
