@@ -117,7 +117,7 @@ describe('PUT /api/admin/state persistence', () => {
 
 		const responses = await Promise.all([save(adminState({ questions: [first] })), save(adminState({ questions: [first, second] }))]);
 
-		expect(responses.map((response) => response.status)).toEqual([200, 200]);
+		expect(responses.map((response: Response) => response.status)).toEqual([200, 200]);
 		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1', 'item-2']);
 	});
 
@@ -130,6 +130,31 @@ describe('PUT /api/admin/state persistence', () => {
 		expect(documents.get('questions')).toHaveLength(1);
 		expect(documents.get('questions')?.[0]).toMatchObject({ surveyId: 'main-survey', prompt: { EN: 'Edited' } });
 	});
+	it('persists grouped display rules through the admin state snapshot', async () => {
+		const grouped = {
+			mode: 'all',
+			blocks: [
+				{ mode: 'any', conditions: [{ questionId: 'root-a', optionId: 'yes', operator: 'selected' }] },
+				{ mode: 'all', conditions: [{ questionId: 'root-b', operator: 'count-at-least', count: 2 }] }
+			]
+		};
+		const question = {
+			id: 'item-1',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Follow up',
+			required: false,
+			page: 0,
+			status: 'draft',
+			showWhen: grouped
+		};
+
+		const response = await save(adminState({ questions: [question] }));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0].showWhen).toEqual(grouped);
+	});
+
 	it('removes cleared display rules when an existing question is saved again', async () => {
 		const withRules = {
 			id: 'item-1',

@@ -48,7 +48,17 @@
 } from '../../lib/admin/admin-model';
 import { createSaveQueue } from '../../lib/admin/save-queue';
 import { saveDraftBeforePreview } from '../../lib/admin/preview';
-import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../../lib/survey/model';
+import {
+	normalizeShowWhen,
+	type FlatShowWhenRule,
+	type GroupedShowWhenRule,
+	type QuestionType,
+	type ShowWhenBlock,
+	type ShowWhenCondition,
+	type ShowWhenOperator,
+	type SurveyOption,
+	type SurveyQuestion
+} from '../../lib/survey/model';
 
 	type View = 'overview' | 'users' | 'questions' | 'answers' | 'results';
 	type QuestionStatus = 'draft' | 'published' | 'retired';
@@ -296,44 +306,101 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (draft && !ruleFor(effect)) ensureDisplayRule();
 	}
 
-	function ensureDisplayRule(): ShowWhenCondition[] {
+	function newDisplayBlock(): ShowWhenBlock {
+		return { mode: 'all', conditions: [newDisplayCondition()] };
+	}
+
+	function groupedRuleFor(effect: RuleEffect): GroupedShowWhenRule | undefined {
+		return normalizeShowWhen(ruleFor(effect));
+	}
+
+	function serializeDisplayRule(rule: GroupedShowWhenRule, original: SurveyQuestion['showWhen']): SurveyQuestion['showWhen'] {
+		if (original && 'conditions' in original && rule.blocks.length === 1 && rule.blocks[0]?.mode === rule.mode) {
+			return { mode: rule.mode, conditions: rule.blocks[0]?.conditions ?? [] } satisfies FlatShowWhenRule;
+		}
+		return rule;
+	}
+
+	function setGroupedRule(effect: RuleEffect, rule: GroupedShowWhenRule | undefined) {
+		if (!draft) return;
+		setRule(effect, rule ? serializeDisplayRule(rule, ruleFor(effect)) : undefined);
+	}
+
+	function ensureDisplayRule(): ShowWhenBlock[] {
 		if (!draft) return [];
-		const rule = normalizeShowWhen(ruleFor(ruleEffect)) ?? { mode: 'all' as const, conditions: [newDisplayCondition()] };
-		setRule(ruleEffect, rule);
-		return rule.conditions;
+		const rule = groupedRuleFor(ruleEffect) ?? { mode: 'all' as const, blocks: [newDisplayBlock()] };
+		if (!ruleFor(ruleEffect)) setGroupedRule(ruleEffect, rule);
+		return rule.blocks;
 	}
 
 	function setDisplayRuleMode(mode: 'all' | 'any') {
-		const conditions = ensureDisplayRule();
-		setRule(ruleEffect, { mode, conditions });
+		const blocks = ensureDisplayRule();
+		setGroupedRule(ruleEffect, { mode, blocks });
 	}
 
-	function setDisplayCondition(index: number, patch: Partial<ShowWhenCondition>) {
-		const conditions = ensureDisplayRule();
-		if (!draft || !conditions[index]) return;
-		const mode = normalizeShowWhen(ruleFor(ruleEffect))?.mode ?? 'all';
-		setRule(ruleEffect, { mode, conditions: conditions.map((condition, conditionIndex) => conditionIndex === index ? { ...condition, ...patch } : condition) });
+	function setDisplayCondition(blockIndex: number, conditionIndex: number, patch: Partial<ShowWhenCondition>) {
+		const blocks = ensureDisplayRule();
+		const block = blocks[blockIndex];
+		if (!draft || !block?.conditions[conditionIndex]) return;
+		setGroupedRule(ruleEffect, {
+			mode: groupedRuleFor(ruleEffect)?.mode ?? 'all',
+			blocks: blocks.map((item, currentBlockIndex) => currentBlockIndex === blockIndex
+				? { ...item, conditions: item.conditions.map((condition, currentConditionIndex) => currentConditionIndex === conditionIndex ? { ...condition, ...patch } : condition) }
+				: item)
+		});
 	}
 
-	function setDisplayConditionQuestion(index: number, questionId: string) {
+	function setDisplayConditionQuestion(blockIndex: number, conditionIndex: number, questionId: string) {
 		const root = displayRuleRoots().find((question) => question.id === questionId);
-		setDisplayCondition(index, { questionId, optionId: root?.options?.[0]?.id, operator: 'selected', count: undefined });
+		setDisplayCondition(blockIndex, conditionIndex, { questionId, optionId: root?.options?.[0]?.id, operator: 'selected', count: undefined });
 	}
 
-	function setDisplayConditionOperator(index: number, operator: ShowWhenOperator) {
-		setDisplayCondition(index, operator.startsWith('count-') ? { operator, optionId: undefined } : { operator, count: undefined });
+	function setDisplayConditionOperator(blockIndex: number, conditionIndex: number, operator: ShowWhenOperator) {
+		setDisplayCondition(blockIndex, conditionIndex, operator.startsWith('count-') ? { operator, optionId: undefined } : { operator, count: undefined });
 	}
 
-	function addDisplayCondition() {
-		const conditions = ensureDisplayRule();
-		const mode = normalizeShowWhen(ruleFor(ruleEffect))?.mode ?? 'all';
-		setRule(ruleEffect, { mode, conditions: [...conditions, newDisplayCondition()] });
+	function setDisplayBlockMode(blockIndex: number, mode: 'all' | 'any') {
+		const blocks = ensureDisplayRule();
+		setGroupedRule(ruleEffect, {
+			mode: groupedRuleFor(ruleEffect)?.mode ?? 'all',
+			blocks: blocks.map((block, currentBlockIndex) => currentBlockIndex === blockIndex ? { ...block, mode } : block)
+		});
 	}
 
-	function removeDisplayCondition(index: number) {
-		const conditions = ensureDisplayRule().filter((_, conditionIndex) => conditionIndex !== index);
-		const mode = normalizeShowWhen(ruleFor(ruleEffect))?.mode ?? 'all';
-		setRule(ruleEffect, conditions.length ? { mode, conditions } : undefined);
+	function addDisplayCondition(blockIndex: number) {
+		const blocks = ensureDisplayRule();
+		setGroupedRule(ruleEffect, {
+			mode: groupedRuleFor(ruleEffect)?.mode ?? 'all',
+			blocks: blocks.map((block, currentBlockIndex) => currentBlockIndex === blockIndex
+				? { ...block, conditions: [...block.conditions, newDisplayCondition()] }
+				: block)
+		});
+	}
+
+	function removeDisplayCondition(blockIndex: number, conditionIndex: number) {
+		const blocks = ensureDisplayRule();
+		const block = blocks[blockIndex];
+		if (!block) return;
+		const conditions = block.conditions.filter((_, currentConditionIndex) => currentConditionIndex !== conditionIndex);
+		if (conditions.length > 0) {
+			setGroupedRule(ruleEffect, {
+				mode: groupedRuleFor(ruleEffect)?.mode ?? 'all',
+				blocks: blocks.map((item, currentBlockIndex) => currentBlockIndex === blockIndex ? { ...item, conditions } : item)
+			});
+		} else if (blocks.length > 1) {
+			removeDisplayBlock(blockIndex);
+		}
+	}
+
+	function addDisplayBlock() {
+		const blocks = ensureDisplayRule();
+		setGroupedRule(ruleEffect, { mode: groupedRuleFor(ruleEffect)?.mode ?? 'all', blocks: [...blocks, newDisplayBlock()] });
+	}
+
+	function removeDisplayBlock(blockIndex: number) {
+		const blocks = ensureDisplayRule();
+		if (blocks.length <= 1) return;
+		setGroupedRule(ruleEffect, { mode: groupedRuleFor(ruleEffect)?.mode ?? 'all', blocks: blocks.filter((_, index) => index !== blockIndex) });
 	}
 
 	function clearDisplayRule() {
@@ -688,15 +755,27 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 										<select id="draft-rule-effect" value={ruleEffect} disabled={adminState.locked} onchange={(event) => setRuleEffect(event.currentTarget.value as RuleEffect)}><option value="display">{t.ruleDisplay}</option><option value="skip">{t.ruleSkip}</option></select>
 										<label for="draft-rule-mode">{t.ruleMatch}</label>
 										<select id="draft-rule-mode" value={draftDisplayRule.mode} disabled={adminState.locked} onchange={(event) => setDisplayRuleMode(event.currentTarget.value as 'all' | 'any')}><option value="all">{t.ruleAll}</option><option value="any">{t.ruleAny}</option></select>
-										{#each draftDisplayRule.conditions as condition, index (`${index}-${condition.questionId}`)}
-											<div class="display-rule-row">
-												<select aria-label={`${t.ruleQuestion} ${index + 1}`} value={condition.questionId} disabled={adminState.locked} onchange={(event) => setDisplayConditionQuestion(index, event.currentTarget.value)}><option value="">{t.ruleQuestion}</option>{#each displayRuleRoots() as root (root.id)}<option value={root.id}>{root.prompt || root.id}</option>{/each}</select>
-												<select aria-label={`${t.ruleOperator} ${index + 1}`} value={condition.operator} disabled={adminState.locked} onchange={(event) => setDisplayConditionOperator(index, event.currentTarget.value as ShowWhenOperator)}><option value="selected">{t.ruleSelected}</option><option value="not-selected">{t.ruleNotSelected}</option><option value="count-at-least">{t.ruleCountAtLeast}</option><option value="count-at-most">{t.ruleCountAtMost}</option><option value="count-equals">{t.ruleCountEquals}</option></select>
-												{#if condition.operator === 'selected' || condition.operator === 'not-selected'}<select aria-label={`${t.ruleOption} ${index + 1}`} value={condition.optionId ?? ''} disabled={adminState.locked} onchange={(event) => setDisplayCondition(index, { optionId: event.currentTarget.value })}><option value="">{t.ruleOption}</option>{#each displayRuleRoots().find((root) => root.id === condition.questionId)?.options ?? [] as option (option.id)}<option value={option.id}>{option.label}</option>{/each}</select>{:else}<input aria-label={`${t.ruleCount} ${index + 1}`} type="number" min="0" value={condition.count ?? ''} disabled={adminState.locked} oninput={(event) => setDisplayCondition(index, { count: Number(event.currentTarget.value) })} />{/if}
-												<button class="icon-button danger-action" type="button" title={t.removeRule} aria-label={`${t.removeRule} ${index + 1}`} disabled={adminState.locked} onclick={() => removeDisplayCondition(index)}><X size={15} aria-hidden="true" /></button>
+										{#each draftDisplayRule.blocks as block, blockIndex (`block-${blockIndex}`)}
+											<div class="display-rule-block">
+												<label for={`draft-rule-block-mode-${blockIndex}`}>{t.ruleBlockMatch}</label>
+												<select id={`draft-rule-block-mode-${blockIndex}`} value={block.mode} disabled={adminState.locked} onchange={(event) => setDisplayBlockMode(blockIndex, event.currentTarget.value as 'all' | 'any')}><option value="all">{t.ruleAll}</option><option value="any">{t.ruleAny}</option></select>
+												{#each block.conditions as condition, conditionIndex (`${blockIndex}-${conditionIndex}-${condition.questionId}`)}
+													<div class="display-rule-row">
+														<select aria-label={`${t.ruleQuestion} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.questionId} disabled={adminState.locked} onchange={(event) => setDisplayConditionQuestion(blockIndex, conditionIndex, event.currentTarget.value)}><option value="">{t.ruleQuestion}</option>{#each displayRuleRoots() as root (root.id)}<option value={root.id}>{root.prompt || root.id}</option>{/each}</select>
+														<select aria-label={`${t.ruleOperator} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.operator} disabled={adminState.locked} onchange={(event) => setDisplayConditionOperator(blockIndex, conditionIndex, event.currentTarget.value as ShowWhenOperator)}><option value="selected">{t.ruleSelected}</option><option value="not-selected">{t.ruleNotSelected}</option><option value="count-at-least">{t.ruleCountAtLeast}</option><option value="count-at-most">{t.ruleCountAtMost}</option><option value="count-equals">{t.ruleCountEquals}</option></select>
+														{#if condition.operator === 'selected' || condition.operator === 'not-selected'}<select aria-label={`${t.ruleOption} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.optionId ?? ''} disabled={adminState.locked} onchange={(event) => setDisplayCondition(blockIndex, conditionIndex, { optionId: event.currentTarget.value })}><option value="">{t.ruleOption}</option>{#each displayRuleRoots().find((root) => root.id === condition.questionId)?.options ?? [] as option (option.id)}<option value={option.id}>{option.label}</option>{/each}</select>{:else}<input aria-label={`${t.ruleCount} ${blockIndex + 1}.${conditionIndex + 1}`} type="number" min="0" value={condition.count ?? ''} disabled={adminState.locked} oninput={(event) => setDisplayCondition(blockIndex, conditionIndex, { count: Number(event.currentTarget.value) })} />{/if}
+														<button class="icon-button danger-action" type="button" title={t.removeRule} aria-label={`${t.removeRule} ${blockIndex + 1}.${conditionIndex + 1}`} disabled={adminState.locked || (draftDisplayRule.blocks.length === 1 && block.conditions.length === 1)} onclick={() => removeDisplayCondition(blockIndex, conditionIndex)}><X size={15} aria-hidden="true" /></button>
+													</div>
+												{/each}
+												<div class="display-rule-block-actions">
+													<button class="text-action" type="button" disabled={adminState.locked} onclick={() => addDisplayCondition(blockIndex)}><Plus size={14} aria-hidden="true" />{t.addRuleCondition}</button>
+													<button class="text-action danger-action" type="button" disabled={adminState.locked || draftDisplayRule.blocks.length <= 1} onclick={() => removeDisplayBlock(blockIndex)}><X size={14} aria-hidden="true" />{t.removeRuleBlock}</button>
+												</div>
 											</div>
 										{/each}
-										<button class="text-action" type="button" disabled={adminState.locked} onclick={addDisplayCondition}><Plus size={14} aria-hidden="true" />{t.addRuleCondition}</button>
+										<div class="display-rule-block-actions">
+											<button class="text-action" type="button" disabled={adminState.locked} onclick={addDisplayBlock}><Plus size={14} aria-hidden="true" />{t.addRuleBlock}</button>
+										</div>
 									</div>
 								{/if}
 								{#if validateQuestion(draft, adminState.questions).length}<div class="validation-issues" role="status"><TriangleAlert size={14} aria-hidden="true" />{t.validationFailed} {validateQuestion(draft, adminState.questions).join(', ')}</div>{/if}
@@ -711,7 +790,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 							<div class="flow-item">
 								<div class={['flow-connector', { 'branch-connector': Boolean(question.showWhen), 'optional-connector': !question.required }]}><span></span></div>
 								<article class={['flow-node', { 'retired-row': question.status === 'retired' }]}>
-									<div class="flow-node-index">{String(index + 1).padStart(2, '0')}</div><div class="flow-node-copy"><div class="flow-node-meta"><span>{questionCategoryLabel(question.category, t.uncategorizedCategory)}</span><span>{typeLabel(question.type)}</span>{#if question.showWhen}<span>{t.branchLink}: {normalizeShowWhen(question.showWhen)?.conditions[0]?.questionId ?? ''}</span>{/if}{#if !question.required}<span>{t.optionalLink}</span>{/if}</div><h3>{question.prompt || 'Untitled question'}</h3><small>{question.id}</small></div><span class={`question-status ${question.status}`}>{statusLabel(question.status)}</span><div class="row-actions"><button type="button" title={t.moveUp} aria-label={`${t.moveUp}: ${question.prompt || question.id}`} disabled={adminState.locked || index === 0} onclick={() => move(question.id, -1)}><ArrowUp size={15} aria-hidden="true" /></button><button type="button" title={t.moveDown} aria-label={`${t.moveDown}: ${question.prompt || question.id}`} disabled={adminState.locked || index === adminState.questions.length - 1} onclick={() => move(question.id, 1)}><ArrowDown size={15} aria-hidden="true" /></button></div>
+									<div class="flow-node-index">{String(index + 1).padStart(2, '0')}</div><div class="flow-node-copy"><div class="flow-node-meta"><span>{questionCategoryLabel(question.category, t.uncategorizedCategory)}</span><span>{typeLabel(question.type)}</span>{#if question.showWhen}<span>{t.branchLink}: {normalizeShowWhen(question.showWhen)?.blocks[0]?.conditions[0]?.questionId ?? ''}</span>{/if}{#if !question.required}<span>{t.optionalLink}</span>{/if}</div><h3>{question.prompt || 'Untitled question'}</h3><small>{question.id}</small></div><span class={`question-status ${question.status}`}>{statusLabel(question.status)}</span><div class="row-actions"><button type="button" title={t.moveUp} aria-label={`${t.moveUp}: ${question.prompt || question.id}`} disabled={adminState.locked || index === 0} onclick={() => move(question.id, -1)}><ArrowUp size={15} aria-hidden="true" /></button><button type="button" title={t.moveDown} aria-label={`${t.moveDown}: ${question.prompt || question.id}`} disabled={adminState.locked || index === adminState.questions.length - 1} onclick={() => move(question.id, 1)}><ArrowDown size={15} aria-hidden="true" /></button></div>
 								</article>
 							</div>
 						{/each}
@@ -756,7 +835,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 	.metric-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }.metric-panel,.panel { background:#11171d; border:1px solid rgba(197,198,199,.13); }.metric-panel { min-height:164px; padding:18px; position:relative; }.metric-icon { width:32px; height:32px; display:grid; place-items:center; color:#66fcf1; border:1px solid rgba(102,252,241,.2); }.metric-panel p { margin:14px 0 2px; font-size:10px; text-transform:uppercase; letter-spacing:.1em; }.metric-panel > strong { color:#fff; display:block; font-size:29px; line-height:1.25; }.metric-panel > strong.metric-word { color:#66fcf1; font-size:20px; }.metric-panel small { font-size:9px; color:#849197; }
 	.overview-columns { display:grid; grid-template-columns:1.1fr .9fr; gap:12px; margin-top:14px; }.panel { padding:20px; }.panel-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }.panel-heading h2,.result-context h2,.result-empty h2,.export-actions h2 { color:#fff; font-size:16px; margin:7px 0 0; line-height:1.25; }.connection-panel > p { max-width:600px; font-size:12px; color:#aeb7ba; margin:20px 0; }.status-pill { display:inline-flex; align-items:center; gap:6px; font-size:9px; padding:5px 8px; border:1px solid rgba(102,252,241,.19); color:#66fcf1; white-space:nowrap; }.status-pill i { width:6px; height:6px; border-radius:50%; background:currentColor; }.status-pill.warning { color:#e4d8a4; border-color:rgba(228,216,164,.23); }.status-pill.inactive-pill { color:#9ca4a7; border-color:rgba(197,198,199,.2); }.connection-items { display:flex; gap:18px; border-top:1px solid rgba(197,198,199,.12); padding-top:14px; }.connection-items span { display:flex; align-items:center; gap:7px; font-size:10px; }.connection-items i { width:6px; height:6px; border:1px solid #e4d8a4; border-radius:50%; }.quick-panel { padding-bottom:10px; }.quick-panel > button { display:flex; align-items:center; gap:10px; width:100%; min-height:37px; border:0; border-top:1px solid rgba(197,198,199,.1); background:none; color:#c5c6c7; text-align:left; font-size:11px; cursor:pointer; }.quick-panel > button:first-of-type { margin-top:12px; }.quick-panel > button span { margin-left:auto; color:#66fcf1; }.quick-panel > button:hover { color:#66fcf1; }.activity-panel { margin-top:14px; }.compact-empty { padding:14px 0 0 !important; }.empty-state { min-height:120px; display:grid; place-items:center; color:#8d999e; text-align:center; font-size:11px; }.empty-state p { margin:0; }.empty-mark { color:#66fcf1; font-size:24px; }
 	.data-panel { padding:0; }.table-toolbar { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:14px 16px; border-bottom:1px solid rgba(197,198,199,.13); }.search-field { display:flex; align-items:center; gap:9px; min-width:230px; padding:0 10px; border:1px solid rgba(197,198,199,.18); color:#8b989d; }.search-field input { border:0; outline:0; background:transparent; color:#fff; width:100%; height:34px; font-size:11px; }.search-field:focus-within { border-color:#45a29e; }.record-count { font-size:10px; color:#849197; }.table-note { display:flex; align-items:center; gap:8px; padding:0 16px; font-size:10px; color:#b5c3c4; }.table-note :global(svg) { color:#66fcf1; }.table-scroll { overflow-x:auto; }table { width:100%; border-collapse:collapse; text-align:left; font-size:11px; }th { color:#819096; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; background:rgba(197,198,199,.025); }th,td { padding:12px 16px; border-top:1px solid rgba(197,198,199,.1); vertical-align:middle; }td { color:#c5c6c7; }tbody tr:hover { background:rgba(102,252,241,.025); }.user-cell { display:flex; align-items:center; gap:10px; min-width:220px; }.user-cell strong,.user-cell small { display:block; }.user-cell strong { color:#fff; font-size:11px; }.user-cell small { color:#849197; font-size:9px; }.avatar { width:29px; height:29px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.25); color:#66fcf1; font-size:9px; }.table-select,.admin-content select,.admin-content input:not([type=checkbox]):not([type=file]),.admin-content textarea { min-height:34px; padding:7px 9px; border:1px solid rgba(197,198,199,.2); background:#0b0c10; color:#c5c6c7; font-size:10px; }.table-select { width:132px; }.access-toggle { display:inline-flex; align-items:center; gap:7px; padding:6px 8px; border:1px solid rgba(102,252,241,.2); background:rgba(102,252,241,.04); color:#66fcf1; cursor:pointer; font-size:9px; }.access-toggle i { width:6px; height:6px; background:currentColor; border-radius:50%; }.access-toggle.disabled-state { color:#c4988e; border-color:rgba(196,152,142,.22); background:rgba(196,152,142,.04); }.table-scroll code,.option-editor-row code { color:#8b989d; font-size:9px; }.answer-inline-input { width:100%; min-width:150px; }.usage-cell { max-width:300px; color:#9ca8ac; font-size:10px; }
-	.filter-field { display:flex; align-items:center; gap:6px; color:#9ca8ac; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }.filter-field select { min-height:34px; }.display-rule-heading { display:flex; justify-content:space-between; align-items:center; }.display-rule-editor { display:grid; gap:7px; padding:10px; border:1px solid rgba(197,198,199,.12); background:rgba(197,198,199,.025); }.display-rule-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 28px; gap:5px; }.editor-heading-actions { display:flex; gap:4px; }
+	.filter-field { display:flex; align-items:center; gap:6px; color:#9ca8ac; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }.filter-field select { min-height:34px; }.display-rule-heading { display:flex; justify-content:space-between; align-items:center; }.display-rule-editor { display:grid; gap:7px; padding:10px; border:1px solid rgba(197,198,199,.12); background:rgba(197,198,199,.025); }.display-rule-block { display:grid; gap:7px; padding:8px; border:1px solid rgba(197,198,199,.1); background:rgba(0,0,0,.08); }.display-rule-block-actions { display:flex; justify-content:space-between; gap:8px; }.display-rule-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 28px; gap:5px; }.editor-heading-actions { display:flex; gap:4px; }
 	.question-toolbar { display:flex; justify-content:space-between; align-items:center; gap:16px; }.segmented { display:flex; border:1px solid rgba(197,198,199,.2); }.segmented button { min-height:34px; display:flex; align-items:center; gap:7px; padding:0 12px; border:0; background:none; color:#9ba6aa; font-size:10px; cursor:pointer; }.segmented button.active { background:rgba(102,252,241,.1); color:#66fcf1; }.question-toolbar-actions { display:flex; align-items:center; gap:8px; }.question-toolbar-actions .search-field { min-width:180px; }.import-button { position:relative; overflow:hidden; cursor:pointer; }.import-button input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }.small-screen-create { display:none; }.import-help { margin:9px 0 12px; color:#879398; font-size:9px; }.import-report { display:flex; justify-content:space-between; gap:10px; padding:10px 12px; margin-bottom:12px; border:1px solid rgba(102,252,241,.2); color:#66fcf1; background:rgba(102,252,241,.04); font-size:10px; }.import-report.import-error { color:#f0b7a7; border-color:rgba(240,183,167,.25); background:rgba(240,183,167,.05); }.import-report button { border:0; background:none; color:inherit; cursor:pointer; }
 	.question-admin-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(330px,.82fr); align-items:start; gap:12px; }.question-list-panel,.question-editor,.flow-panel { background:#11171d; border:1px solid rgba(197,198,199,.13); min-width:0; }.list-heading,.question-admin-row { display:grid; grid-template-columns:minmax(0,1fr) 120px 108px 90px 70px; align-items:center; }.list-heading { min-height:34px; padding:0 12px; color:#829096; text-transform:uppercase; letter-spacing:.1em; font-size:8px; border-bottom:1px solid rgba(197,198,199,.12); }.question-admin-row { min-height:66px; padding:7px 10px; border-bottom:1px solid rgba(197,198,199,.1); gap:8px; }.question-admin-row:last-child { border-bottom:0; }.question-admin-row.chosen { background:rgba(102,252,241,.045); box-shadow:inset 2px 0 #66fcf1; }.question-admin-row:hover { background:rgba(197,198,199,.025); }.question-row-main { display:flex; align-items:center; gap:10px; min-width:0; padding:5px 0; border:0; background:none; color:inherit; text-align:left; cursor:pointer; }.question-order { color:#66fcf1; font-size:10px; }.question-row-text { min-width:0; }.question-row-text strong,.question-row-text small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.question-row-text strong { color:#fff; font-size:10px; font-weight:600; }.question-row-text small { color:#829096; font-size:8px; margin-top:4px; }.category-cell,.type-cell { color:#aab4b7; font-size:9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.question-status { display:inline-flex; align-items:center; width:max-content; padding:4px 6px; border:1px solid rgba(197,198,199,.16); color:#adb7ba; font-size:8px; }.question-status.published { color:#66fcf1; border-color:rgba(102,252,241,.2); }.question-status.draft { color:#e4d8a4; border-color:rgba(228,216,164,.22); }.question-status.retired { color:#9ca4a7; }.row-actions { display:flex; justify-content:flex-end; gap:2px; }.row-actions button,.icon-button { width:28px; height:28px; display:grid; place-items:center; border:1px solid transparent; background:none; color:#9aa6aa; cursor:pointer; }.row-actions button:hover:not(:disabled),.icon-button:hover:not(:disabled) { color:#66fcf1; border-color:rgba(102,252,241,.25); }.row-actions button:disabled,.icon-button:disabled { opacity:.3; cursor:not-allowed; }.retired-row { opacity:.56; }.question-editor { padding:16px; display:grid; gap:8px; }.editor-heading { display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid rgba(197,198,199,.13); margin-bottom:4px; }.editor-heading h2 { color:#fff; font-size:14px; margin:5px 0 0; }.question-editor > label,.editor-two-col label,.editor-label-row .field-label { display:block; color:#b8c2c5; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }.question-editor textarea,.question-editor input:not([type=checkbox]),.question-editor select { width:100%; }.question-editor textarea { resize:vertical; }.editor-two-col { display:grid; grid-template-columns:1fr 1fr; gap:9px; }.editor-two-col > div { min-width:0; }.check-setting { display:flex !important; align-items:center; gap:8px; min-height:34px; padding:5px 0; cursor:pointer; }.check-setting input { accent-color:#66fcf1; }.check-setting span { color:#c5c6c7; text-transform:none; letter-spacing:0; }.editor-label-row { display:flex; justify-content:space-between; align-items:center; margin-top:4px; }.text-action { display:inline-flex; align-items:center; gap:5px; border:0; background:none; color:#66fcf1; font-size:9px; cursor:pointer; }.text-action:disabled { opacity:.4; cursor:not-allowed; }.editor-help { color:#829096; font-size:9px; margin:0; }.option-editor-row { display:grid; grid-template-columns:minmax(0, 1fr) minmax(110px, .7fr) auto 75px 28px; align-items:center; gap:5px; }.detail-toggle { display:flex; align-items:center; gap:4px; font-size:9px; color:#b8c2c5; white-space:nowrap; cursor:pointer; }.detail-toggle input { accent-color:#66fcf1; }.option-editor-row input { min-width:0; }.danger-action:hover:not(:disabled),.retire-action { color:#e1a89b; }.editor-lock { display:flex; align-items:center; gap:7px; color:#e1a89b; font-size:9px; margin:0; }.validation-issues { display:flex; align-items:flex-start; gap:7px; color:#e1a89b; font-size:9px; }.validation-issues :global(svg) { flex:none; }.editor-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:12px; border-top:1px solid rgba(197,198,199,.12); }.editor-actions .action-button { white-space:normal; text-align:center; }
 	.flow-panel { padding:20px; }.flow-start,.flow-end { display:flex; align-items:center; justify-content:center; gap:10px; width:max-content; margin:0 auto; padding:10px 15px; border:1px solid rgba(102,252,241,.32); color:#66fcf1; font-size:10px; }.flow-start span { font-size:9px; }.flow-end { border-color:rgba(197,198,199,.2); color:#9aa4a7; margin-top:0; }.flow-item { max-width:760px; margin:0 auto; }.flow-connector { height:30px; display:flex; justify-content:center; }.flow-connector span { border-left:1px solid #45a29e; height:100%; }.flow-connector.optional-connector span { border-left-style:dotted; }.flow-connector.branch-connector span { border-left:2px dashed #66fcf1; }.flow-node { display:grid; grid-template-columns:34px minmax(0,1fr) auto 58px; gap:12px; align-items:center; padding:14px; border:1px solid rgba(197,198,199,.16); background:#151d24; }.flow-node-index { color:#66fcf1; font-size:10px; }.flow-node-copy { min-width:0; }.flow-node-meta { display:flex; flex-wrap:wrap; gap:8px; color:#66fcf1; text-transform:uppercase; letter-spacing:.08em; font-size:8px; }.flow-node-meta span + span { color:#9ca8ac; }.flow-node h3 { color:#fff; font-size:12px; line-height:1.3; margin:7px 0 4px; }.flow-node small { color:#829096; font-size:8px; }.flow-legend { display:flex; justify-content:center; flex-wrap:wrap; gap:20px; margin-top:20px; color:#9aa6aa; font-size:9px; }.flow-legend span { display:flex; align-items:center; gap:7px; }.flow-legend i { width:20px; border-top:1px solid #45a29e; }.flow-legend i.dotted-line { border-top-style:dotted; }.flow-legend i.branch-line { border-top:2px dashed #66fcf1; }.question-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; color:#849197; font-size:9px; }.question-footer > div { display:flex; gap:8px; }
