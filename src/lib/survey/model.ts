@@ -63,16 +63,17 @@ export type AnswerMap = Record<string, Answer>;
 export function normalizeShowWhen(showWhen: ShowWhen | undefined): GroupedShowWhenRule | undefined {
 	if (!showWhen) return undefined;
 	const raw = showWhen as unknown as Record<string, unknown>;
-	const outerMode = normalizeShowWhenMode(raw.mode);
+	const outerMode = normalizeShowWhenMode(raw.mode) ?? 'all';
 
 	if (Array.isArray(raw.blocks)) {
 		return {
 			mode: outerMode,
 			blocks: raw.blocks.map((block) => {
 				const blockRecord = block && typeof block === 'object' ? block as Record<string, unknown> : {};
+				const blockMode = normalizeShowWhenMode(blockRecord.mode);
 				return {
-					mode: normalizeShowWhenMode(blockRecord.mode),
-					conditions: normalizeShowWhenConditions(blockRecord.conditions)
+					mode: blockMode ?? 'all',
+					conditions: blockMode ? normalizeShowWhenConditions(blockRecord.conditions) : []
 				};
 			})
 		};
@@ -101,8 +102,10 @@ export function normalizeShowWhen(showWhen: ShowWhen | undefined): GroupedShowWh
 	};
 }
 
-function normalizeShowWhenMode(mode: unknown): ShowWhenMode {
-	return mode === 'any' ? 'any' : 'all';
+function normalizeShowWhenMode(mode: unknown): ShowWhenMode | undefined {
+	if (mode === 'any') return 'any';
+	if (mode === 'all') return 'all';
+	return undefined;
 }
 
 function normalizeShowWhenConditions(conditions: unknown): ShowWhenCondition[] {

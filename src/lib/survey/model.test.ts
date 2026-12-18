@@ -83,6 +83,31 @@ describe('display rules', () => {
 		], { role: { status: 'answered', value: 'architect' } }).map((question) => question.id)).toEqual(['role', 'practices', 'follow-up']);
 	});
 
+	it('does not show a dependent question for invalid or missing grouped block modes', () => {
+		const condition = { questionId: 'controller', optionId: 'yes', operator: 'selected' as const };
+		const malformedBlocks: unknown[] = [
+			{ mode: 'invalid', conditions: [condition] },
+			{ conditions: [condition] }
+		];
+
+		for (const block of malformedBlocks) {
+			const questions: SurveyQuestion[] = [
+				{ id: 'controller', category: 'Context', type: 'single', prompt: 'Controller', options: [{ id: 'yes', label: 'Yes' }] },
+				{
+					id: 'dependent',
+					category: 'Practice',
+					type: 'shortText',
+					prompt: 'Dependent',
+					showWhen: { mode: 'all', blocks: [block] } as SurveyQuestion['showWhen']
+				}
+			];
+
+			expect(getVisibleQuestions(questions, {
+				controller: { status: 'answered', value: 'yes' }
+			}).map((question) => question.id)).toEqual(['controller']);
+		}
+	});
+
 	it('evaluates an any-condition block together with another block using the outer all mode', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'a', category: 'Context', type: 'single', prompt: 'A', options: [{ id: 'yes', label: 'Yes' }] },
