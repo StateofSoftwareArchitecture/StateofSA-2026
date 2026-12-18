@@ -181,6 +181,7 @@ function validateBasicQuestion(question: SurveyQuestion): string[] {
 	if (requiresOptions(question) && !question.options?.length) errors.push('options');
 	if (question.type === 'scale' && (question.min ?? 1) >= (question.max ?? 5)) errors.push('scale-range');
 	if (question.type === 'numeric' && (question.min ?? 0) > (question.max ?? Number.MAX_SAFE_INTEGER)) errors.push('numeric-range');
+	if (question.type === 'multi' && question.max !== undefined && (!Number.isInteger(question.max) || question.max < 1)) errors.push('multi-max');
 	if (question.maxLength !== undefined && question.maxLength < 1) errors.push('max-length');
 	const optionIds = question.options?.map((option) => option.id) ?? [];
 	if (new Set(optionIds).size !== optionIds.length) errors.push('duplicate-option-id');
