@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, normalizeMultiSelection, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
 
 describe('display rules', () => {
 	const branchingQuestions: SurveyQuestion[] = [
@@ -203,6 +203,20 @@ describe('survey model', () => {
 
 		expect(validatePage([optional], { optional: { status: 'answered', value: [] } })).toEqual([]);
 		expect(validatePage([required], { required: { status: 'answered', value: [] } })).toEqual(['required']);
+	});
+	it('keeps multiselect normalization and completion feedback aligned with the configured maximum', () => {
+		const limited: SurveyQuestion = {
+			id: 'limited',
+			category: 'Practice',
+			type: 'multi',
+			prompt: 'Practices',
+			max: 2,
+			options: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }, { id: 'three', label: 'Three' }]
+		};
+
+		expect(normalizeMultiSelection(limited, ['one', 'two', 'three'])).toEqual(['one', 'two']);
+		expect(validatePage([limited], { limited: { status: 'answered', value: ['one', 'two'] } })).toEqual([]);
+		expect(validatePage([limited], { limited: { status: 'answered', value: ['one', 'two', 'three'] } })).toEqual(['limited']);
 	});
 
 	it('validates malformed optional responses when a participant has entered a value', () => {
