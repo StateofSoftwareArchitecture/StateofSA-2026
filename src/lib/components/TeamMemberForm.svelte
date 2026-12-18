@@ -44,6 +44,7 @@
 	<input id="team-member-name" name="name" bind:value={name} required />
 
 	<label for="team-member-bio">Bio</label>
+	<p class="field-hint">Blank lines create paragraphs. Use <code>- item</code> for bullets or <code>1. item</code> for numbered items.</p>
 	<textarea id="team-member-bio" name="bio" rows="6" bind:value={bio} required></textarea>
 
 	<div class="form-actions">
@@ -63,6 +64,13 @@
 		font-size: 13px;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
+	}
+
+	.field-hint {
+		margin: -4px 0 0;
+		color: var(--muted);
+		font-size: 12px;
+		line-height: 1.4;
 	}
 
 	input,

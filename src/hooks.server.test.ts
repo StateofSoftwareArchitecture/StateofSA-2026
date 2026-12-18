@@ -13,6 +13,15 @@ vi.mock('@sentry/sveltekit', () => ({
 	sentryHandle
 }));
 
+vi.mock('@sveltejs/kit', () => ({
+	redirect: (status: number, location: string) => {
+		throw { status, location };
+	},
+	error: (status: number, message: string) => {
+		throw { status, body: { message } };
+	}
+}));
+
 type TestHandle = (input: { event: unknown; resolve: (event: unknown) => unknown }) => unknown;
 
 vi.mock('@sveltejs/kit/hooks', () => ({
@@ -23,6 +32,10 @@ vi.mock('@sveltejs/kit/hooks', () => ({
 
 vi.mock('./lib/server/auth', () => ({
 	getAuthenticatedUser: vi.fn()
+}));
+
+vi.mock('./lib/server/demo-auth', () => ({
+	initializeDemoAccounts: vi.fn().mockResolvedValue(undefined)
 }));
 
 const { getAuthenticatedUser } = await import('./lib/server/auth');

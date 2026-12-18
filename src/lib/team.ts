@@ -3,6 +3,7 @@ export type TeamMember = {
 	name: string;
 	bio: string;
 	accountId?: string;
+	avatarUrl?: string;
 	isAdministrator?: boolean;
 };
 
