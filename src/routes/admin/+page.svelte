@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Papa from 'papaparse';
+	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import { untrack } from 'svelte';
 	import type { PageProps } from './$types';
 	import {
@@ -173,8 +174,7 @@ import {
 	const selectedQuestion = $derived(adminState.questions.find((question) => question.id === selectedQuestionId));
 	const draftDisplayRule = $derived(draft ? (ruleEffect === 'skip' ? draft.skipWhen : draft.showWhen) ? normalizeShowWhen(ruleEffect === 'skip' ? draft.skipWhen : draft.showWhen) : undefined : undefined);
 
-
-	const persistQueue = createSaveQueue(async () => {
+	const persist = createSaveQueue(async () => {
 		try {
 			const response = await fetch('/api/admin/state', {
 				method: 'PUT',
@@ -201,14 +201,6 @@ import {
 			return false;
 		}
 	});
-
-	function persist(): Promise<boolean> {
-		if (categoryMutationPending || categoryMutationQueued) {
-			feedback = t.lockedMessage;
-			return Promise.resolve(false);
-		}
-		return persistQueue();
-	}
 
 	function navigate(view: View) {
 		activeView = view;
@@ -388,7 +380,7 @@ import {
 		}
 		categoryBusy = `rename-${category.id}`;
 		try {
-			const saved = await persistQueue.enqueue(async (save) => {
+			const saved = await persist.enqueue(async (save) => {
 				const result = await categoryRequest<{ category: AdminCategory }>(`/api/admin/categories/${encodeURIComponent(category.id)}`, {
 					method: 'PATCH',
 					headers: { 'content-type': 'application/json' },
@@ -493,7 +485,7 @@ import {
 		categoryMutationQueued = true;
 		categoryBusy = `delete-${category.id}`;
 		try {
-			await persistQueue.enqueue(async () => {
+			await persist.enqueue(async () => {
 				categoryMutationPending = true;
 				try {
 					await categoryRequest<void>(`/api/admin/categories/${encodeURIComponent(category.id)}`, { method: 'DELETE' });
@@ -547,7 +539,7 @@ import {
 		questionMutationPending = true;
 		const createdCategories: AdminCategory[] = [];
 		try {
-			await persistQueue.enqueue(async (save) => {
+			await persist.enqueue(async (save) => {
 				const firstPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
 				const samples = createSampleQuestions(crypto.randomUUID(), firstPage).map((question) => ({
 					...question,
@@ -890,7 +882,7 @@ import {
 		questionMutationPending = true;
 		const createdCategories: AdminCategory[] = [];
 		try {
-			const saved = await persistQueue.enqueue(async (save) => {
+			const saved = await persist.enqueue(async (save) => {
 				const csvText = await file.text();
 				if (adminState.locked || categoryMutationPending) throw mutationLockError();
 				const parsed = Papa.parse<ImportRow>(csvText, { header: true, skipEmptyLines: 'greedy', transformHeader: (header) => header.trim().toLowerCase() });
@@ -1028,8 +1020,7 @@ import {
 <div class="admin-workspace">
 	<aside class="admin-sidebar" aria-label={t.workspaceLabel}>
 		<a class="admin-brand" href="/">
-			<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-			<span>STATE OF<br /><strong>SOFTWARE ARCHITECTURE</strong></span>
+			<img class="brand-logo" src={mainLogo} alt="State of Software Architecture" />
 		</a>
 		<p class="sidebar-label">{t.workspaceLabel}</p>
 		<nav class="admin-nav" aria-label="Admin navigation">
@@ -1286,7 +1277,7 @@ import {
 	.admin-workspace { min-height:82vh; display:grid; grid-template-columns:244px minmax(0,1fr); background:#0b0c10; color:#c5c6c7; }
 	.admin-sidebar { display:flex; flex-direction:column; padding:24px 16px 18px; border-right:1px solid rgba(197,198,199,.15); background:#11171d; }
 	.admin-brand { display:flex; align-items:center; gap:10px; padding:8px 10px 24px; color:#c5c6c7; font-size:9px; line-height:1.3; letter-spacing:.1em; }.admin-brand strong { color:#fff; font-size:10px; }
-	.brand-mark { display:grid; grid-template-columns:repeat(3,6px); gap:3px; height:22px; align-items:end; }.brand-mark i { width:6px; background:#66fcf1; }.brand-mark i:nth-child(1){height:12px}.brand-mark i:nth-child(2){height:22px}.brand-mark i:nth-child(3){height:16px}
+	.admin-brand :global(.brand-logo) { height:24px; width:auto; object-fit:contain; flex-shrink:0; }
 	.sidebar-label { margin:18px 10px 8px; color:#78858b; font-size:9px; text-transform:uppercase; letter-spacing:.16em; font-weight:800; }.admin-nav { display:grid; gap:4px; }.admin-nav button, .admin-nav a { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:1px solid transparent; background:none; color:#aeb7ba; text-align:left; font-size:12px; cursor:pointer; text-decoration:none; }.admin-nav button:hover, .admin-nav a:hover { color:#fff; background:rgba(197,198,199,.05); }.admin-nav button.active { background:rgba(102,252,241,.08); color:#66fcf1; border-color:rgba(102,252,241,.17); }
 	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.return-link { display:flex; align-items:center; gap:8px; width:100%; padding:10px 6px; border:0; background:none; color:#9ea9ad; font-size:10px; cursor:pointer; }.return-link:hover { color:#66fcf1; }
 	.admin-main { min-width:0; }.admin-topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid rgba(197,198,199,.13); }.breadcrumb { display:flex; gap:10px; align-items:center; font-size:11px; color:#869196; }.breadcrumb strong { color:#fff; font-weight:700; }.topbar-actions { display:flex; align-items:center; gap:16px; }.save-state { color:#7f8e93; font-size:10px; }.lock-toggle { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid rgba(102,252,241,.25); background:rgba(102,252,241,.05); color:#66fcf1; font-size:10px; cursor:pointer; }.lock-toggle.locked { color:#f0b7a7; border-color:rgba(240,183,167,.3); background:rgba(240,183,167,.06); }
