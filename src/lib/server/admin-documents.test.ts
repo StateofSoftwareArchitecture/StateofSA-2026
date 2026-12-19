@@ -61,4 +61,17 @@ describe('admin document mapping', () => {
 		expect(expanded.showWhen).toEqual(expandedRule);
 		expect(expanded.skipWhen).toEqual(skipRule);
 	});
+
+	it('preserves grouped display rules when saving question documents', () => {
+		const grouped = {
+			mode: 'all',
+			blocks: [
+				{ mode: 'any', conditions: [{ questionId: 'root-a', optionId: 'yes', operator: 'selected' }] },
+				{ mode: 'all', conditions: [{ questionId: 'root-b', operator: 'count-at-least', count: 2 }] }
+			]
+		};
+		const document = toQuestionDocument({ id: 'grouped', prompt: 'Grouped', showWhen: grouped }, 0);
+
+		expect(document.showWhen).toEqual(grouped);
+	});
 });

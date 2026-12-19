@@ -13,6 +13,7 @@ export interface SurveyOption {
 }
 
 export type ShowWhenOperator = 'selected' | 'not-selected' | 'count-at-least' | 'count-at-most' | 'count-equals';
+export type ShowWhenMode = 'all' | 'any';
 export type LegacyShowWhen = { questionId: string; optionId: string };
 export type ShowWhenCondition = {
 	questionId: string;
@@ -20,8 +21,14 @@ export type ShowWhenCondition = {
 	optionId?: string;
 	count?: number;
 };
-export type ShowWhenRule = { mode: 'all' | 'any'; conditions: ShowWhenCondition[] };
-export type ShowWhen = LegacyShowWhen | ShowWhenRule;
+export type ShowWhenBlock = {
+	mode: ShowWhenMode;
+	conditions: ShowWhenCondition[];
+};
+export type FlatShowWhenRule = { mode: ShowWhenMode; conditions: ShowWhenCondition[] };
+export type GroupedShowWhenRule = { mode: ShowWhenMode; blocks: ShowWhenBlock[] };
+export type ShowWhenRule = FlatShowWhenRule;
+export type ShowWhen = LegacyShowWhen | FlatShowWhenRule | GroupedShowWhenRule;
 
 export interface SurveyQuestion {
 	id: string;
@@ -54,22 +61,65 @@ export interface Answer {
 
 export type AnswerMap = Record<string, Answer>;
 
-export function normalizeShowWhen(showWhen: ShowWhen | undefined): ShowWhenRule | undefined {
+export function normalizeShowWhen(showWhen: ShowWhen | undefined): GroupedShowWhenRule | undefined {
 	if (!showWhen) return undefined;
-	if ('mode' in showWhen && Array.isArray(showWhen.conditions)) {
+	const raw = showWhen as unknown as Record<string, unknown>;
+	const outerMode = normalizeShowWhenMode(raw.mode) ?? 'all';
+
+	if (Array.isArray(raw.blocks)) {
 		return {
-			mode: showWhen.mode === 'any' ? 'any' : 'all',
-			conditions: showWhen.conditions.map((condition) => ({
-				...condition,
-				operator: normalizeShowWhenOperator(condition.operator)
-			}))
+			mode: outerMode,
+			blocks: raw.blocks.map((block) => {
+				const blockRecord = block && typeof block === 'object' ? block as Record<string, unknown> : {};
+				const blockMode = normalizeShowWhenMode(blockRecord.mode);
+				return {
+					mode: blockMode ?? 'all',
+					conditions: blockMode ? normalizeShowWhenConditions(blockRecord.conditions) : []
+				};
+			})
 		};
 	}
-	const legacy = showWhen as LegacyShowWhen;
+
+	if (Array.isArray(raw.conditions)) {
+		return {
+			mode: outerMode,
+			blocks: [{
+				mode: outerMode,
+				conditions: normalizeShowWhenConditions(raw.conditions)
+			}]
+		};
+	}
+
 	return {
 		mode: 'all',
-		conditions: [{ questionId: legacy.questionId, optionId: legacy.optionId, operator: 'selected' }]
+		blocks: [{
+			mode: 'all',
+			conditions: [{
+				questionId: typeof raw.questionId === 'string' ? raw.questionId : '',
+				optionId: typeof raw.optionId === 'string' ? raw.optionId : undefined,
+				operator: 'selected'
+			}]
+		}]
 	};
+}
+
+function normalizeShowWhenMode(mode: unknown): ShowWhenMode | undefined {
+	if (mode === 'any') return 'any';
+	if (mode === 'all') return 'all';
+	return undefined;
+}
+
+function normalizeShowWhenConditions(conditions: unknown): ShowWhenCondition[] {
+	if (!Array.isArray(conditions)) return [];
+	return conditions.map((condition) => {
+		const raw = condition && typeof condition === 'object' ? condition as Record<string, unknown> : {};
+		return {
+			questionId: typeof raw.questionId === 'string' ? raw.questionId : '',
+			operator: normalizeShowWhenOperator(raw.operator),
+			...(typeof raw.optionId === 'string' ? { optionId: raw.optionId } : {}),
+			...(typeof raw.count === 'number' ? { count: raw.count } : {})
+		};
+	});
 }
 
 function normalizeShowWhenOperator(operator: unknown): ShowWhenOperator {
@@ -114,29 +164,52 @@ function matchesShowWhen(
 	answers: AnswerMap
 ): boolean {
 	const rule = normalizeShowWhen(showWhen);
-	if (!rule || rule.conditions.length === 0) return false;
-	const matches = rule.conditions.map((condition) => {
-		const controllingIndex = indexById.get(condition.questionId);
-		if (controllingIndex === undefined || controllingIndex >= questionIndex || !visibleIds.has(condition.questionId)) return false;
-		const answer = answers[condition.questionId];
-		if (!answer || answer.status !== 'answered') return false;
-		const selected = Array.isArray(answer.value)
-			? answer.value.filter((value): value is string => typeof value === 'string')
-			: answer.value === undefined ? [] : [String(answer.value)];
-		switch (condition.operator) {
-			case 'not-selected':
-				return condition.optionId !== undefined && !selected.includes(condition.optionId);
-			case 'count-at-least':
-				return selected.length >= (condition.count ?? Number.POSITIVE_INFINITY);
-			case 'count-at-most':
-				return selected.length <= (condition.count ?? Number.NEGATIVE_INFINITY);
-			case 'count-equals':
-				return selected.length === condition.count;
-			default:
-				return condition.optionId !== undefined && selected.includes(condition.optionId);
-		}
+	if (!rule || rule.blocks.length === 0) return false;
+	const blockMatches = rule.blocks.map((block) => {
+		if (block.conditions.length === 0) return false;
+		const matches = block.conditions.map((condition) => matchesShowWhenCondition(
+			condition,
+			questionIndex,
+			indexById,
+			visibleIds,
+			answers
+		));
+		return combineShowWhenMatches(matches, block.mode);
 	});
-	return rule.mode === 'any' ? matches.some(Boolean) : matches.every(Boolean);
+	return combineShowWhenMatches(blockMatches, rule.mode);
+}
+
+function matchesShowWhenCondition(
+	condition: ShowWhenCondition,
+	questionIndex: number,
+	indexById: Map<string, number>,
+	visibleIds: Set<string>,
+	answers: AnswerMap
+): boolean {
+	const controllingIndex = indexById.get(condition.questionId);
+	if (controllingIndex === undefined || controllingIndex >= questionIndex || !visibleIds.has(condition.questionId)) return false;
+	const answer = answers[condition.questionId];
+	if (!answer || answer.status !== 'answered') return false;
+	const selected = Array.isArray(answer.value)
+		? answer.value.filter((value): value is string => typeof value === 'string')
+		: answer.value === undefined ? [] : [String(answer.value)];
+	switch (condition.operator) {
+		case 'not-selected':
+			return condition.optionId !== undefined && !selected.includes(condition.optionId);
+		case 'count-at-least':
+			return condition.count !== undefined && selected.length >= condition.count;
+		case 'count-at-most':
+			return condition.count !== undefined && selected.length <= condition.count;
+		case 'count-equals':
+			return condition.count !== undefined && selected.length === condition.count;
+		default:
+			return condition.optionId !== undefined && selected.includes(condition.optionId);
+	}
+}
+
+function combineShowWhenMatches(matches: boolean[], mode: ShowWhenMode): boolean {
+	if (matches.length === 0) return false;
+	return mode === 'any' ? matches.some(Boolean) : matches.every(Boolean);
 }
 
 	export function applyAnswer(

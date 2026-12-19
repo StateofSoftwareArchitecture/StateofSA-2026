@@ -118,6 +118,45 @@ describe('advanced question administration', () => {
 
 		expect(validateQuestion(branch, [root, branch])).toContain('branch-unknown-question');
 	});
+	it('rejects empty compound condition blocks and conditions', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const emptyBlock = {
+			id: 'empty-block',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Empty block',
+			showWhen: { mode: 'all', blocks: [{ mode: 'all', conditions: [] }] }
+		} as SurveyQuestion;
+		const emptyRule = {
+			id: 'empty-rule',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Empty rule',
+			showWhen: { mode: 'all', blocks: [] }
+		} as SurveyQuestion;
+
+		expect(validateQuestion(emptyBlock, [root, emptyBlock])).toContain('branch-condition');
+		expect(validateQuestion(emptyRule, [root, emptyRule])).toContain('branch-block');
+	});
+
+	it('validates references in every condition block', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const branch = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Grouped branch',
+			showWhen: {
+				mode: 'all',
+				blocks: [
+					{ mode: 'any', conditions: [{ questionId: 'root', optionId: 'yes', operator: 'selected' }] },
+					{ mode: 'all', conditions: [{ questionId: 'missing', optionId: 'yes', operator: 'selected' }] }
+				]
+			}
+		} as SurveyQuestion;
+
+		expect(validateQuestion(branch, [root, branch])).toContain('branch-unknown-question');
+	});
 
 	it('validates piped prompt references against ordered questions', () => {
 		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };

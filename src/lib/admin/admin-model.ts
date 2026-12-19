@@ -308,7 +308,15 @@ function validatePipedPrompt(question: SurveyQuestion, questions: SurveyQuestion
 
 function validateShowWhen(question: SurveyQuestion, questions?: SurveyQuestion[]): string[] {
 	const rules = [question.showWhen, question.skipWhen];
-	const errors = rules.flatMap((rule) => (normalizeShowWhen(rule)?.conditions ?? []).flatMap(validateConditionShape));
+	const errors = rules.flatMap((rule) => {
+		const normalized = normalizeShowWhen(rule);
+		if (!normalized) return [];
+		const shapeErrors = normalized.blocks.flatMap((block) => [
+			...(block.conditions.length ? [] : ['branch-condition']),
+			...block.conditions.flatMap(validateConditionShape)
+		]);
+		return normalized.blocks.length ? shapeErrors : ['branch-block'];
+	});
 	return questions ? [...errors, ...rules.flatMap((rule) => validateBranchReferences(question, questions, rule))] : errors;
 }
 
@@ -405,8 +413,8 @@ function validateBranchReferences(
 ): string[] {
 	const questionIndex = questions.findIndex((item) => item.id === question.id);
 	const indexById = new Map(questions.map((item, index) => [item.id, index]));
-	return (normalizeShowWhen(rule)?.conditions ?? []).flatMap((condition) =>
-		validateBranchCondition(condition, question, questionIndex, indexById, questions)
+	return (normalizeShowWhen(rule)?.blocks ?? []).flatMap((block) =>
+		block.conditions.flatMap((condition) => validateBranchCondition(condition, question, questionIndex, indexById, questions))
 	);
 }
 
@@ -433,10 +441,12 @@ function hasInvalidBranchOrder(questions: SurveyQuestion[]): boolean {
 	const indexById = new Map(questions.map((question, index) => [question.id, index]));
 	return questions.some((question, branchIndex) =>
 		[question.showWhen, question.skipWhen].some((rule) =>
-			(normalizeShowWhen(rule)?.conditions ?? []).some((condition) => {
-				const rootIndex = indexById.get(condition.questionId);
-				return rootIndex === undefined || rootIndex >= branchIndex;
-			})
+			(normalizeShowWhen(rule)?.blocks ?? []).some((block) =>
+				block.conditions.some((condition) => {
+					const rootIndex = indexById.get(condition.questionId);
+					return rootIndex === undefined || rootIndex >= branchIndex;
+				})
+			)
 		)
 	);
 }
