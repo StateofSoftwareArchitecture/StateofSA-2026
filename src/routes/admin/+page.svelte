@@ -32,6 +32,7 @@
 	import { adminPublish, adminSave } from '../../lib/analytics';
 	import {
 	assignCentralAnswer,
+	collectQuestionValidationIssues,
 	cloneQuestion as cloneQuestionModel,
 	createCloneIdFactory,
 	createDraftQuestion,
@@ -44,6 +45,7 @@
 	reconcileCentralAnswerUsage,
 	updateQuestion,
 	validateImportedPipedPrompts,
+	type QuestionValidationIssue,
 	validateQuestion
 } from '../../lib/admin/admin-model';
 import { createSaveQueue } from '../../lib/admin/save-queue';
@@ -91,6 +93,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 	let ruleEffect = $state<RuleEffect>('display');
 	let newAnswerText = $state('');
 	let feedback = $state('');
+	let validationIssues = $state<QuestionValidationIssue[]>([]);
 	let importReport = $state('');
 	let localChanges = $state(false);
 
@@ -222,7 +225,8 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		}
 		const issues = validateQuestion(draft);
 		if (issues.length) {
-			feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+			validationIssues = collectQuestionValidationIssues(adminState.questions);
+			feedback = t.validationFailed;
 			return Promise.resolve(false);
 		}
 		const updated: AdminQuestion = { ...result.question, status: 'draft' };
@@ -384,10 +388,18 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		persist();
 	}
 
+	function selectValidationIssue(issue: QuestionValidationIssue) {
+		const question = adminState.questions.find((item) => item.id === issue.questionId);
+		if (!question) return;
+		activeView = 'questions';
+		questionMode = 'list';
+		chooseQuestion(question);
+	}
+
 	function validateAll() {
-		const issues = activeQuestions.flatMap((question) => validateQuestion(question, adminState.questions).map((issue) => `${question.id}: ${issue}`));
-		feedback = issues.length ? `${t.validationFailed} ${issues.join(' · ')}` : t.validationPassed;
-		return issues.length === 0;
+		validationIssues = collectQuestionValidationIssues(adminState.questions);
+		feedback = validationIssues.length ? t.validationFailed : t.validationPassed;
+		return validationIssues.length === 0;
 	}
 
 	async function publishDraft() {
@@ -400,7 +412,10 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (draft) draft = { ...draft, status: 'published' };
 		const saved = await persist();
 		adminPublish(saved ? 'success' : 'failure');
-		if (saved) feedback = t.questionPublished;
+		if (saved) {
+			validationIssues = [];
+			feedback = t.questionPublished;
+		}
 	}
 
 	async function publishSurvey() {
@@ -411,7 +426,8 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (draft) {
 			const issues = validateQuestion(draft, adminState.questions);
 			if (issues.length) {
-				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+				validationIssues = collectQuestionValidationIssues(adminState.questions);
+				feedback = t.validationFailed;
 				return;
 			}
 			saveQuestionDraft();
@@ -425,7 +441,10 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (draft) draft = { ...draft, status: 'published' };
 		const saved = await persist();
 		adminPublish(saved ? 'success' : 'failure');
-		if (saved) feedback = t.surveyPublished;
+		if (saved) {
+			validationIssues = [];
+			feedback = t.surveyPublished;
+		}
 	}
 
 	async function previewSurvey() {
@@ -433,7 +452,8 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		if (draft) {
 			const issues = validateQuestion(draft, adminState.questions);
 			if (issues.length) {
-				feedback = `${t.validationFailed} ${issues.join(' · ')}`;
+				validationIssues = collectQuestionValidationIssues(adminState.questions);
+				feedback = t.validationFailed;
 				return;
 			}
 		}
@@ -599,6 +619,25 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 				<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockWarning}</span></div>
 			{/if}
 			{#if feedback}<div class="feedback-banner" role="status"><Check size={16} aria-hidden="true" /><span>{feedback}</span></div>{/if}
+			{#if validationIssues.length}
+				<section class="validation-panel" role="alert" aria-labelledby="validation-panel-title">
+					<div class="validation-panel-heading">
+						<div><p class="eyebrow">{t.validationErrors}</p><h2 id="validation-panel-title">{t.validationFailed}</h2></div>
+						<span class="validation-count">{validationIssues.length}</span>
+					</div>
+					<p class="validation-panel-intro">{t.validationIssueHint}</p>
+					<div class="validation-issue-list">
+						{#each validationIssues as issue (`${issue.questionId}-${issue.code}`)}
+							<button class="validation-issue-card" type="button" onclick={() => selectValidationIssue(issue)}>
+								<div class="validation-issue-topline"><strong>{issue.questionPrompt || issue.questionId}</strong><span>{issue.questionCategory}</span></div>
+								<div class="validation-issue-meta"><code>{issue.questionId}</code><span>{issue.code}</span></div>
+								<p>{issue.message}</p>
+								<span class="validation-issue-action">{t.validationIssueAction} →</span>
+							</button>
+						{/each}
+					</div>
+				</section>
+			{/if}
 
 			{#if activeView === 'overview'}
 				<section class="metric-grid" aria-label={t.overviewTitle}>
@@ -768,4 +807,5 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 	@media (max-width:1100px) { .admin-workspace { grid-template-columns:205px minmax(0,1fr); }.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.question-admin-layout { grid-template-columns:1fr; }.question-editor { max-width:none; }.question-toolbar { align-items:flex-start; flex-direction:column; }.question-toolbar-actions { width:100%; }.question-toolbar-actions .search-field { flex:1; }.small-screen-create { display:inline-flex; } }
 	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom,.team-management-link { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading-actions { width:100%; }.page-heading-actions .action-button { flex:1; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px 46px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }
 	@media (max-width:480px) { .breadcrumb { font-size:9px; }.topbar-actions { gap:8px; }.save-state { display:none; }.lock-toggle { font-size:9px; }.metric-grid { grid-template-columns:1fr 1fr; gap:7px; }.metric-panel { min-height:140px; padding:12px; }.metric-panel > strong { font-size:24px; }.metric-panel > strong.metric-word { font-size:16px; }.metric-panel small { font-size:7px; }.metric-panel p { font-size:8px; }.table-toolbar { padding:10px; }.search-field { min-width:0; width:100%; }.table-note { align-items:flex-start; padding:0 10px; }.table-scroll table { min-width:620px; }.question-toolbar-actions .action-button { flex:1; }.segmented { width:100%; }.segmented button { flex:1; justify-content:center; }.list-heading { grid-template-columns:minmax(0,1fr) 64px 56px 48px 42px; padding:0 6px; font-size:7px; }.question-admin-row { grid-template-columns:minmax(0,1fr) 64px 56px 48px 42px; }.question-order { font-size:8px; }.question-row-text strong { font-size:9px; }.question-row-text small { font-size:7px; }.question-editor { padding:12px; }.editor-two-col { gap:6px; }.flow-panel { padding:12px 8px; }.flow-node { grid-template-columns:20px minmax(0,1fr) 42px; gap:6px; }.flow-node h3 { font-size:10px; }.flow-legend { justify-content:flex-start; gap:10px; font-size:8px; }.answer-create { padding:10px; flex-wrap:wrap; }.answer-create .action-button { width:100%; }.question-footer > div { flex-direction:column; }.question-footer > div button { width:100%; } }
+	.validation-panel { margin:0 0 16px; padding:16px; background:linear-gradient(135deg, rgba(225,168,155,.1), rgba(17,23,29,.98)); border:1px solid rgba(225,168,155,.35); border-left:3px solid #e1a89b; }.validation-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }.validation-panel-heading h2 { margin:4px 0 0; color:#fff; font-size:16px; line-height:1.2; }.validation-count { display:grid; place-items:center; min-width:32px; height:32px; padding:0 8px; border:1px solid rgba(225,168,155,.45); border-radius:999px; color:#f0c0b5; font-size:12px; font-weight:700; }.validation-panel-intro { max-width:720px; margin:10px 0 14px; color:#c5c6c7; font-size:11px; line-height:1.55; }.validation-issue-list { display:grid; gap:8px; }.validation-issue-card { display:grid; gap:6px; width:100%; padding:11px 12px; border:1px solid rgba(197,198,199,.14); background:rgba(8,12,15,.52); color:inherit; text-align:left; cursor:pointer; transition:border-color .15s ease, background .15s ease, transform .15s ease; }.validation-issue-card:hover,.validation-issue-card:focus-visible { border-color:rgba(102,252,241,.45); background:rgba(102,252,241,.06); transform:translateX(2px); outline:none; }.validation-issue-topline { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }.validation-issue-topline strong { min-width:0; overflow:hidden; color:#fff; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }.validation-issue-topline span { flex:none; color:#9daaae; font-size:9px; }.validation-issue-meta { display:flex; flex-wrap:wrap; gap:8px; color:#e1a89b; font-size:9px; }.validation-issue-meta code { color:#8f9a9e; }.validation-issue-card p { margin:0; color:#c5c6c7; font-size:10px; line-height:1.45; }.validation-issue-action { color:#66fcf1; font-size:9px; font-weight:600; }
 </style>
