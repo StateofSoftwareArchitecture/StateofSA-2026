@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, normalizeMultiSelection, normalizeShowWhen, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
 
 describe('display rules', () => {
 	const branchingQuestions: SurveyQuestion[] = [
@@ -61,6 +61,132 @@ describe('display rules', () => {
 			role: { status: 'answered', value: 'developer' },
 			practices: { status: 'answered', value: [] }
 		}).map((question) => question.id)).toEqual(['role', 'practices', 'other-follow-up']);
+	});
+	it('normalizes legacy and flat rules into one grouped block without changing visibility', () => {
+		const legacy = { questionId: 'role', optionId: 'architect' } as const;
+		const flat = { mode: 'all' as const, conditions: [{ questionId: 'role', optionId: 'architect', operator: 'selected' as const }] };
+		expect(normalizeShowWhen(legacy)).toEqual({
+			mode: 'all',
+			blocks: [{ mode: 'all', conditions: flat.conditions }]
+		});
+		expect(normalizeShowWhen(flat)).toEqual({
+			mode: 'all',
+			blocks: [{ mode: 'all', conditions: flat.conditions }]
+		});
+		expect(getVisibleQuestions([
+			...branchingQuestions.slice(0, 2),
+			{ ...branchingQuestions[2], showWhen: legacy }
+		], { role: { status: 'answered', value: 'architect' } }).map((question) => question.id)).toEqual(['role', 'practices', 'follow-up']);
+		expect(getVisibleQuestions([
+			...branchingQuestions.slice(0, 2),
+			{ ...branchingQuestions[2], showWhen: flat }
+		], { role: { status: 'answered', value: 'architect' } }).map((question) => question.id)).toEqual(['role', 'practices', 'follow-up']);
+	});
+
+	it('does not show a dependent question for invalid or missing grouped block modes', () => {
+		const condition = { questionId: 'controller', optionId: 'yes', operator: 'selected' as const };
+		const malformedBlocks: unknown[] = [
+			{ mode: 'invalid', conditions: [condition] },
+			{ conditions: [condition] }
+		];
+
+		for (const block of malformedBlocks) {
+			const questions: SurveyQuestion[] = [
+				{ id: 'controller', category: 'Context', type: 'single', prompt: 'Controller', options: [{ id: 'yes', label: 'Yes' }] },
+				{
+					id: 'dependent',
+					category: 'Practice',
+					type: 'shortText',
+					prompt: 'Dependent',
+					showWhen: { mode: 'all', blocks: [block] } as SurveyQuestion['showWhen']
+				}
+			];
+
+			expect(getVisibleQuestions(questions, {
+				controller: { status: 'answered', value: 'yes' }
+			}).map((question) => question.id)).toEqual(['controller']);
+		}
+	});
+
+	it('evaluates an any-condition block together with another block using the outer all mode', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'a', category: 'Context', type: 'single', prompt: 'A', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'b', category: 'Context', type: 'single', prompt: 'B', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'c', category: 'Context', type: 'single', prompt: 'C', options: [{ id: 'yes', label: 'Yes' }] },
+			{
+				id: 'target',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Target',
+				showWhen: {
+					mode: 'all',
+					blocks: [
+						{ mode: 'any', conditions: [{ questionId: 'a', optionId: 'yes', operator: 'selected' }, { questionId: 'b', optionId: 'yes', operator: 'selected' }] },
+						{ mode: 'all', conditions: [{ questionId: 'c', optionId: 'yes', operator: 'selected' }] }
+					]
+				} as SurveyQuestion['showWhen']
+			}
+		];
+
+		expect(getVisibleQuestions(questions, {
+			b: { status: 'answered', value: 'yes' },
+			c: { status: 'answered', value: 'yes' }
+		}).map((question) => question.id)).toEqual(['a', 'b', 'c', 'target']);
+		expect(getVisibleQuestions(questions, {
+			b: { status: 'answered', value: 'yes' }
+		}).map((question) => question.id)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('supports outer any with count and not-selected conditions inside blocks', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'multi', prompt: 'Root', options: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }] },
+			{
+				id: 'target',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Target',
+				showWhen: {
+					mode: 'any',
+					blocks: [
+						{ mode: 'all', conditions: [{ questionId: 'root', operator: 'count-at-least', count: 2 }] },
+						{ mode: 'all', conditions: [{ questionId: 'root', optionId: 'two', operator: 'not-selected' }] }
+					]
+				} as SurveyQuestion['showWhen']
+			}
+		];
+
+		expect(getVisibleQuestions(questions, { root: { status: 'answered', value: ['one', 'two'] } }).map((question) => question.id)).toEqual(['root', 'target']);
+		expect(getVisibleQuestions(questions, { root: { status: 'answered', value: ['two'] } }).map((question) => question.id)).toEqual(['root']);
+	});
+
+	it('cleans answers hidden by a grouped skip rule after the controlling answer changes', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root-a', category: 'Context', type: 'single', prompt: 'A', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'root-b', category: 'Context', type: 'single', prompt: 'B', options: [{ id: 'yes', label: 'Yes' }] },
+			{
+				id: 'target',
+				category: 'Practice',
+				type: 'shortText',
+				prompt: 'Target',
+				skipWhen: {
+					mode: 'all',
+					blocks: [
+						{ mode: 'any', conditions: [{ questionId: 'root-a', optionId: 'yes', operator: 'selected' }, { questionId: 'root-b', optionId: 'yes', operator: 'selected' }] },
+						{ mode: 'all', conditions: [{ questionId: 'root-a', optionId: 'yes', operator: 'selected' }] }
+					]
+				} as SurveyQuestion['skipWhen']
+			}
+		];
+		const answers: AnswerMap = {
+			'root-a': { status: 'answered', value: 'yes' },
+			'root-b': { status: 'answered', value: 'yes' },
+			target: { status: 'answered', value: 'stale' }
+		};
+
+		expect(applyAnswer(questions, answers, 'root-b', { status: 'answered', value: 'yes' })).toEqual({
+			'root-a': { status: 'answered', value: 'yes' },
+			'root-b': { status: 'answered', value: 'yes' }
+		});
 	});
 
 	it('supports not-selected conditions and removes hidden answers', () => {
@@ -203,6 +329,20 @@ describe('survey model', () => {
 
 		expect(validatePage([optional], { optional: { status: 'answered', value: [] } })).toEqual([]);
 		expect(validatePage([required], { required: { status: 'answered', value: [] } })).toEqual(['required']);
+	});
+	it('keeps multiselect normalization and completion feedback aligned with the configured maximum', () => {
+		const limited: SurveyQuestion = {
+			id: 'limited',
+			category: 'Practice',
+			type: 'multi',
+			prompt: 'Practices',
+			max: 2,
+			options: [{ id: 'one', label: 'One' }, { id: 'two', label: 'Two' }, { id: 'three', label: 'Three' }]
+		};
+
+		expect(normalizeMultiSelection(limited, ['one', 'two', 'three'])).toEqual(['one', 'two']);
+		expect(validatePage([limited], { limited: { status: 'answered', value: ['one', 'two'] } })).toEqual([]);
+		expect(validatePage([limited], { limited: { status: 'answered', value: ['one', 'two', 'three'] } })).toEqual(['limited']);
 	});
 
 	it('validates malformed optional responses when a participant has entered a value', () => {

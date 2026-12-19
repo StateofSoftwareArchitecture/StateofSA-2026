@@ -258,6 +258,64 @@ export function createSampleQuestions(actionId: string, firstPage: number): Surv
 	];
 }
 
+export type QuestionValidationIssue = {
+	questionId: string;
+	questionPrompt: string;
+	questionCategory: string;
+	code: string;
+	message: string;
+};
+
+const validationMessages: Record<string, string> = {
+	category: 'Add a category so this question can be found and managed.',
+	prompt: 'Add question text before publishing.',
+	options: 'Add at least one response option.',
+	'scale-range': 'The minimum must be lower than the maximum.',
+	'numeric-range': 'The minimum cannot be greater than the maximum.',
+	'multi-max': 'The maximum selections must be a positive whole number.',
+	'max-length': 'The character limit must be a positive number.',
+	'duplicate-option-id': 'Each response option needs a unique ID.',
+	'empty-option': 'Every response option needs a label.',
+	'multiple-detail-options': 'Only one response option can collect extra detail.',
+	'branch-block': 'Add at least one condition to this conditional rule.',
+	'branch-condition': 'Complete every condition in this conditional rule.',
+	'branch-count': 'Use a non-negative whole number for the selected-count condition.',
+	'branch-option': 'Choose an option for this conditional rule.',
+	'branch-forward-reference': 'This conditional question refers to a later question. Move the controlling question earlier in the survey.',
+	'branch-order': 'Move the controlling question earlier in the survey.',
+	'branch-retired-question': 'Choose an active question as the controlling question.',
+	'branch-self-reference': 'A question cannot use itself as its controlling question.',
+	'branch-unknown-question': 'Choose an existing question as the controlling question.',
+	'pipe-forward-reference': 'This prompt references a later question. Move the referenced question earlier in the survey.',
+	'pipe-self-reference': 'A prompt cannot reference itself.',
+	'pipe-unknown-question': 'This prompt references a question that does not exist.'
+};
+
+export function getQuestionValidationMessage(code: string): string {
+	return validationMessages[code] ?? 'Review this question configuration before publishing.';
+}
+
+export function collectQuestionValidationIssues(questions: Array<SurveyQuestion & { status?: string }>): QuestionValidationIssue[] {
+	const seen = new Set<string>();
+	const issues: QuestionValidationIssue[] = [];
+	for (const question of questions) {
+		if (question.status === 'retired') continue;
+		for (const code of validateQuestion(question, questions)) {
+			const key = `${question.id}:${code}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			issues.push({
+				questionId: question.id,
+				questionPrompt: question.prompt,
+				questionCategory: questionCategoryLabel(question.category),
+				code,
+				message: getQuestionValidationMessage(code)
+			});
+		}
+	}
+	return issues;
+}
+
 export function validateQuestion(question: SurveyQuestion, questions?: SurveyQuestion[]): string[] {
 	const errors = [
 		...validateBasicQuestion(question),
@@ -279,6 +337,7 @@ function validateBasicQuestion(question: SurveyQuestion): string[] {
 	if (requiresOptions(question) && !question.options?.length) errors.push('options');
 	if (question.type === 'scale' && (question.min ?? 1) >= (question.max ?? 5)) errors.push('scale-range');
 	if (question.type === 'numeric' && (question.min ?? 0) > (question.max ?? Number.MAX_SAFE_INTEGER)) errors.push('numeric-range');
+	if (question.type === 'multi' && question.max !== undefined && (!Number.isInteger(question.max) || question.max < 1)) errors.push('multi-max');
 	if (question.maxLength !== undefined && question.maxLength < 1) errors.push('max-length');
 	const optionIds = question.options?.map((option) => option.id) ?? [];
 	if (new Set(optionIds).size !== optionIds.length) errors.push('duplicate-option-id');
@@ -307,7 +366,15 @@ function validatePipedPrompt(question: SurveyQuestion, questions: SurveyQuestion
 
 function validateShowWhen(question: SurveyQuestion, questions?: SurveyQuestion[]): string[] {
 	const rules = [question.showWhen, question.skipWhen];
-	const errors = rules.flatMap((rule) => (normalizeShowWhen(rule)?.conditions ?? []).flatMap(validateConditionShape));
+	const errors = rules.flatMap((rule) => {
+		const normalized = normalizeShowWhen(rule);
+		if (!normalized) return [];
+		const shapeErrors = normalized.blocks.flatMap((block) => [
+			...(block.conditions.length ? [] : ['branch-condition']),
+			...block.conditions.flatMap(validateConditionShape)
+		]);
+		return normalized.blocks.length ? shapeErrors : ['branch-block'];
+	});
 	return questions ? [...errors, ...rules.flatMap((rule) => validateBranchReferences(question, questions, rule))] : errors;
 }
 
@@ -404,8 +471,8 @@ function validateBranchReferences(
 ): string[] {
 	const questionIndex = questions.findIndex((item) => item.id === question.id);
 	const indexById = new Map(questions.map((item, index) => [item.id, index]));
-	return (normalizeShowWhen(rule)?.conditions ?? []).flatMap((condition) =>
-		validateBranchCondition(condition, question, questionIndex, indexById, questions)
+	return (normalizeShowWhen(rule)?.blocks ?? []).flatMap((block) =>
+		block.conditions.flatMap((condition) => validateBranchCondition(condition, question, questionIndex, indexById, questions))
 	);
 }
 
@@ -432,10 +499,12 @@ function hasInvalidBranchOrder(questions: SurveyQuestion[]): boolean {
 	const indexById = new Map(questions.map((question, index) => [question.id, index]));
 	return questions.some((question, branchIndex) =>
 		[question.showWhen, question.skipWhen].some((rule) =>
-			(normalizeShowWhen(rule)?.conditions ?? []).some((condition) => {
-				const rootIndex = indexById.get(condition.questionId);
-				return rootIndex === undefined || rootIndex >= branchIndex;
-			})
+			(normalizeShowWhen(rule)?.blocks ?? []).some((block) =>
+				block.conditions.some((condition) => {
+					const rootIndex = indexById.get(condition.questionId);
+					return rootIndex === undefined || rootIndex >= branchIndex;
+				})
+			)
 		)
 	);
 }
