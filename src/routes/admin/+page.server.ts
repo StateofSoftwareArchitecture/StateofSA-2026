@@ -1,13 +1,16 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
+import { ensureCategories, listCategories } from '../../lib/server/categories';
 import { defaultSurveyId, publishedQuestionStatus, publishedSurveyStatuses } from '../../lib/server/admin-documents';
 
 export const prerender = false;
 
 export const load: PageServerLoad = async () => {
 	const database = await getDatabase();
-	const [surveys, questions, accounts, answers, locks] = await Promise.all([
+	await ensureCategories(database, defaultSurveyId);
+	const [categories, surveys, questions, accounts, answers, locks] = await Promise.all([
+		listCategories(database, defaultSurveyId),
 		database.collection('surveys').find({ id: defaultSurveyId }).limit(1).toArray(),
 		database.collection('questions').find({ surveyId: defaultSurveyId }).sort({ page: 1, displayPosition: 1 }).toArray(),
 		database.collection('accounts').find({}).sort({ email: 1 }).toArray(),
@@ -18,11 +21,24 @@ export const load: PageServerLoad = async () => {
 	const survey = surveys[0] as Record<string, unknown> | undefined;
 	const lock = locks[0] as Record<string, unknown> | undefined;
 	const publishedQuestionDocuments = Array.isArray(survey?.publishedQuestions) ? survey.publishedQuestions as Array<Record<string, unknown>> : [];
+	const questionDocuments = questions as Array<Record<string, unknown>>;
+	const categoryCounts = new Map<string, number>();
+	for (const question of questionDocuments) {
+		const categoryId = typeof question.categoryId === 'string' ? question.categoryId.trim() : '';
+		if (categoryId) categoryCounts.set(categoryId, (categoryCounts.get(categoryId) ?? 0) + 1);
+	}
+	const orderedCategories = [...categories].sort((left, right) =>
+		left.displayPosition - right.displayPosition || left.name.localeCompare(right.name)
+	);
 
 	return {
+		categories: orderedCategories.map((category) => ({
+			...category,
+			questionCount: categoryCounts.get(category.id) ?? 0
+		})),
 		adminState: {
-			questions: (questions as Array<Record<string, unknown>>).map((question) => ({
-				id: String(question.id), category: normalizeQuestionCategory(question.category), type: question.type,
+			questions: questionDocuments.map((question) => ({
+				id: String(question.id), category: normalizeQuestionCategory(question.category), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
 				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
@@ -41,7 +57,7 @@ export const load: PageServerLoad = async () => {
 			surveyPublished: Boolean(survey && publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number])),
 			expectedLaunchDate: typeof survey?.expectedLaunchDate === 'string' ? survey.expectedLaunchDate : survey?.expectedLaunchDate instanceof Date ? survey.expectedLaunchDate.toISOString().slice(0, 10) : '',
 			publishedQuestions: publishedQuestionDocuments.map((question) => ({
-				id: String(question.id), category: String(question.category ?? ''), type: question.type,
+				id: String(question.id), category: String(question.category ?? ''), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
 				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,

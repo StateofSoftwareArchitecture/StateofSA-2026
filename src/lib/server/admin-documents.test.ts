@@ -28,6 +28,18 @@ describe('admin document mapping', () => {
 		}
 	});
 
+	it('preserves a canonical category ID alongside the legacy category name', () => {
+		const document = toQuestionDocument({
+			id: 'q1',
+			type: 'shortText',
+			category: '  Legacy  ',
+			categoryId: '  category-1  ',
+			prompt: 'Question'
+		}, 0);
+
+		expect(document).toMatchObject({ id: 'q1', category: 'Legacy', categoryId: 'category-1' });
+	});
+
 	it('stores central answer text as a localized object', () => {
 		expect(toCentralAnswerDocument({ id: 'a1', text: 'Yes', active: true, usedBy: ['q1'] })).toEqual({
 			id: 'a1', text: { EN: 'Yes' }, active: true, usedByQuestionIds: ['q1']

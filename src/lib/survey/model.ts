@@ -26,6 +26,7 @@ export type ShowWhen = LegacyShowWhen | ShowWhenRule;
 export interface SurveyQuestion {
 	id: string;
 	category: string;
+	categoryId?: string;
 	type: QuestionType;
 	prompt: string;
 	description?: string;

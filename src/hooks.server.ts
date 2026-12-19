@@ -5,8 +5,8 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { getAuthenticatedUser } from './lib/server/auth';
 import { initializeDemoAccounts } from './lib/server/demo-auth';
 
-const protectedRoutes = new Set(['/survey', '/admin', '/admin/team', '/api/admin/state', '/api/survey/launch-emails', '/profile', '/profile/results/[id]']);
-const adminRoutes = new Set(['/admin', '/admin/team', '/api/admin/state', '/api/survey/launch-emails']);
+const protectedRoutes = new Set(['/survey', '/admin', '/admin/team', '/api/admin/state', '/api/admin/categories', '/api/admin/categories/[id]', '/api/admin/categories/[id]/recover', '/api/survey/launch-emails', '/profile', '/profile/results/[id]']);
+const adminRoutes = new Set(['/admin', '/admin/team', '/api/admin/state', '/api/admin/categories', '/api/admin/categories/[id]', '/api/admin/categories/[id]/recover', '/api/survey/launch-emails']);
 let demoAuthInitialization: Promise<void> | undefined;
 
 function ensureDemoAuthInitialized(): Promise<void> {
