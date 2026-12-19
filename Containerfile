@@ -29,6 +29,7 @@ ENV NODE_ENV=production \
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=builder /app/build ./build
+COPY --from=builder /app/scripts ./scripts
 COPY package.json ./
 
 EXPOSE 4175
