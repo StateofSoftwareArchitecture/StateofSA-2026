@@ -16,9 +16,6 @@ function matches(document: Record<string, unknown>, filter: Record<string, unkno
 // The mock models the endpoint's relevant unique-index behavior. MongoDB retries an upsert that loses an insert race only when the filter covers every key of the unique index.
 const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], accounts: ['id'], centralAnswers: ['id'] };
 
-// Unique indexes from scripts/mongodb. MongoDB retries an upsert that loses an insert race only when the filter covers every key of the unique index.
-const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], accounts: ['id'], centralAnswers: ['id'] };
-
 vi.mock('../../../../lib/server/mongodb', () => ({
 	getDatabase: async () => ({
 		collection: (name: string) => ({

@@ -173,8 +173,6 @@ import {
 	const selectedQuestion = $derived(adminState.questions.find((question) => question.id === selectedQuestionId));
 	const draftDisplayRule = $derived(draft ? (ruleEffect === 'skip' ? draft.skipWhen : draft.showWhen) ? normalizeShowWhen(ruleEffect === 'skip' ? draft.skipWhen : draft.showWhen) : undefined : undefined);
 
-
-	const persistQueue = createSaveQueue(async () => {
 	const persist = createSaveQueue(async () => {
 		try {
 			const response = await fetch('/api/admin/state', {
@@ -202,14 +200,6 @@ import {
 			return false;
 		}
 	});
-
-	function persist(): Promise<boolean> {
-		if (categoryMutationPending || categoryMutationQueued) {
-			feedback = t.lockedMessage;
-			return Promise.resolve(false);
-		}
-		return persistQueue();
-	}
 
 	function navigate(view: View) {
 		activeView = view;
@@ -389,7 +379,7 @@ import {
 		}
 		categoryBusy = `rename-${category.id}`;
 		try {
-			const saved = await persistQueue.enqueue(async (save) => {
+			const saved = await persist.enqueue(async (save) => {
 				const result = await categoryRequest<{ category: AdminCategory }>(`/api/admin/categories/${encodeURIComponent(category.id)}`, {
 					method: 'PATCH',
 					headers: { 'content-type': 'application/json' },
@@ -494,7 +484,7 @@ import {
 		categoryMutationQueued = true;
 		categoryBusy = `delete-${category.id}`;
 		try {
-			await persistQueue.enqueue(async () => {
+			await persist.enqueue(async () => {
 				categoryMutationPending = true;
 				try {
 					await categoryRequest<void>(`/api/admin/categories/${encodeURIComponent(category.id)}`, { method: 'DELETE' });
@@ -548,7 +538,7 @@ import {
 		questionMutationPending = true;
 		const createdCategories: AdminCategory[] = [];
 		try {
-			await persistQueue.enqueue(async (save) => {
+			await persist.enqueue(async (save) => {
 				const firstPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
 				const samples = createSampleQuestions(crypto.randomUUID(), firstPage).map((question) => ({
 					...question,
@@ -891,7 +881,7 @@ import {
 		questionMutationPending = true;
 		const createdCategories: AdminCategory[] = [];
 		try {
-			const saved = await persistQueue.enqueue(async (save) => {
+			const saved = await persist.enqueue(async (save) => {
 				const csvText = await file.text();
 				if (adminState.locked || categoryMutationPending) throw mutationLockError();
 				const parsed = Papa.parse<ImportRow>(csvText, { header: true, skipEmptyLines: 'greedy', transformHeader: (header) => header.trim().toLowerCase() });
