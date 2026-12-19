@@ -15,7 +15,7 @@ function request(method: string, body?: unknown) {
 	});
 }
 
-function database(documents: Record<string, unknown>[] = []) {
+function database(documents: Record<string, unknown>[] = [], accountDocuments: Record<string, unknown>[] = []) {
 	const collection = {
 		find: () => ({ sort: () => ({ toArray: vi.fn().mockResolvedValue(documents) }) }),
 		findOne: vi.fn().mockResolvedValue(documents[0] ?? null),
@@ -24,8 +24,8 @@ function database(documents: Record<string, unknown>[] = []) {
 		deleteOne: vi.fn()
 	};
 	const accounts = {
-		find: () => ({ sort: () => ({ toArray: vi.fn().mockResolvedValue([]) }) }),
-		findOne: vi.fn().mockResolvedValue(null),
+		find: () => ({ sort: () => ({ toArray: vi.fn().mockResolvedValue(accountDocuments) }) }),
+		findOne: vi.fn().mockImplementation(async (filter: Record<string, unknown>) => accountDocuments.find((account) => account.id === filter.id) ?? null),
 		insertOne: vi.fn(),
 		updateOne: vi.fn(),
 		deleteOne: vi.fn()
@@ -46,6 +46,30 @@ describe('/api/team', () => {
 		expect(await response.json()).toEqual({ members: [{ id: 'one', name: 'One', bio: 'Bio' }] });
 	});
 
+	it('returns only a derived Gravatar URL for linked member accounts', async () => {
+		const fixture = database(
+			[{ id: 'one', accountId: 'admin-1', name: 'One', bio: 'Bio' }],
+			[{ id: 'admin-1', email: 'staff@example.com' }]
+		);
+		vi.mocked(getDatabase).mockResolvedValue(fixture.database);
+
+		const response = await GET({ locals: { user: null } } as never);
+		const payload = await response.json();
+
+		expect(response.status).toBe(200);
+		expect(payload).toEqual({
+			members: [{
+				id: 'one',
+				accountId: 'admin-1',
+				name: 'One',
+				bio: 'Bio',
+				avatarUrl: 'https://gravatar.com/avatar/793c70b36612c39d122ada0306b6be2713279e904571977372e4c769e784b72a?s=144&d=404',
+				isAdministrator: true
+			}]
+		});
+		expect(JSON.stringify(payload)).not.toContain('staff@example.com');
+	});
+
 	it('requires administrator authorization to create members', async () => {
 		const fixture = database();
 		vi.mocked(getDatabase).mockResolvedValue(fixture.database);
@@ -64,5 +88,23 @@ describe('/api/team', () => {
 
 		expect(response.status).toBe(201);
 		expect(await response.json()).toMatchObject({ member: { name: 'Name', bio: 'Bio' } });
+	});
+
+	it('returns a Gravatar URL when creating a linked member', async () => {
+		const fixture = database([], [{ id: 'admin-1', email: 'staff@example.com', roles: ['admin'], active: true }]);
+		vi.mocked(getDatabase).mockResolvedValue(fixture.database);
+
+		const response = await POST({
+			request: request('POST', { name: 'Name', bio: 'Bio', accountId: 'admin-1' }),
+			locals: adminLocals
+		} as never);
+
+		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({
+			member: {
+				accountId: 'admin-1',
+				avatarUrl: 'https://gravatar.com/avatar/793c70b36612c39d122ada0306b6be2713279e904571977372e4c769e784b72a?s=144&d=404'
+			}
+		});
 	});
 });

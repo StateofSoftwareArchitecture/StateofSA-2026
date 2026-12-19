@@ -34,6 +34,7 @@ Configure at least one provider and the MongoDB connection in `.env.local` (the 
 MONGODB_URI=
 MONGODB_DB=stateofsa-2026-stg
 AUTH_BASE_URL=http://localhost:5173
+DEMO_AUTH=false
 OAUTH_GOOGLE_CLIENT_ID=
 OAUTH_GOOGLE_CLIENT_SECRET=
 OAUTH_LINKEDIN_CLIENT_ID=
@@ -46,6 +47,18 @@ port=5173
 ```
 
 Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The Auth0 variable names may also be provided in uppercase (for example `ISSUER_BASE_URL`), which matters on case-sensitive Linux hosts. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
+Set `DEMO_AUTH=true` only for local testing. When enabled, the server idempotently creates the `demo-staff` administrator and `demo-participant` accounts during startup, and the login page shows their demo sign-in buttons. It remains disabled by default.
+
+## Error Monitoring
+
+Sentry error monitoring and server tracing are optional and disabled when `PUBLIC_SENTRY_DSN` is empty. The DSN is intentionally public configuration, not a secret:
+
+```sh
+export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+pnpm dev
+```
+
+The same variable can be exported before starting the Compose stack. This integration intentionally does not upload source maps; keep Sentry credentials and all other secret values out of `compose.yml`, images, logs, and committed files.
 
 ## Error Monitoring
 
@@ -65,6 +78,12 @@ This repository runs SvelteKit with the Node adapter. Survey, profile, and admin
 Permanent profile deletion removes the account, linked social identities, and active sessions. Completed survey responses are retained with their account association removed.
 
 The full product requirements are documented in [specs/001-survey-platform/spec.md](specs/001-survey-platform/spec.md).
+
+## Documentation
+
+- [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
+- [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
 
 ## Routes
 
