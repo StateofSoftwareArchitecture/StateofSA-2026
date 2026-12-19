@@ -1,0 +1,605 @@
+/** @vitest-environment jsdom */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, expect, it, vi } from 'vitest';
+import AdminPage from '../../routes/admin/+page.svelte';
+
+type Category = {
+	id: string;
+	name: string;
+	displayPosition: number;
+	system: boolean;
+	questionCount?: number;
+};
+
+type Question = {
+	id: string;
+	category: string;
+	categoryId?: string;
+	type: 'shortText';
+	prompt: string;
+	required: boolean;
+	page: number;
+	status: 'draft';
+};
+type AdminUser = { id: string; name: string; email: string; role: 'participant' | 'admin'; active: boolean };
+type PageDataFixture = {
+	categories: Category[];
+	adminState: {
+		questions: Question[];
+		users: AdminUser[];
+		answers: never[];
+		locked: boolean;
+		surveyPublished: boolean;
+		expectedLaunchDate: string;
+		publishedQuestions: Question[];
+	};
+};
+type FetchCall = [RequestInfo | URL, RequestInit?];
+type FetchMock = { mock: { calls: FetchCall[] } };
+
+const uncategorized: Category = { id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true };
+
+function category(id: string, name: string, displayPosition: number): Category {
+	return { id, name, displayPosition, system: false };
+}
+
+function question(id: string, categoryName: string, categoryId: string): Question {
+	return {
+		id,
+		category: categoryName,
+		categoryId,
+		type: 'shortText',
+		prompt: `${id} prompt`,
+		required: false,
+		page: 0,
+		status: 'draft'
+	};
+}
+
+function pageData(input: { categories?: Category[]; questions?: Question[]; publishedQuestions?: Question[]; users?: AdminUser[] } = {}): PageDataFixture {
+	return {
+		categories: input.categories ?? [uncategorized],
+		adminState: {
+			questions: input.questions ?? [],
+			users: input.users ?? [],
+			answers: [],
+			locked: false,
+			surveyPublished: false,
+			expectedLaunchDate: '',
+			publishedQuestions: input.publishedQuestions ?? []
+		}
+	};
+}
+
+function response(body?: unknown, status = 200): Response {
+	return new Response(body === undefined ? null : JSON.stringify(body), {
+		status,
+		headers: body === undefined ? undefined : { 'content-type': 'application/json' }
+	});
+}
+
+function renderAdmin(data: PageDataFixture) {
+	return render(AdminPage, { data } as never);
+}
+
+function callsFor(fetchMock: FetchMock, method: string) {
+	return fetchMock.mock.calls.filter(([, init]) => {
+		const requestMethod = (init as RequestInit | undefined)?.method;
+		return method === 'GET' ? !requestMethod || requestMethod === 'GET' : requestMethod === method;
+	});
+}
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+	it('waits for the final question save before deleting its former category', async () => {
+		const save = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/state') return save.promise;
+			if (String(input).endsWith('/categories/practice') && init?.method === 'DELETE') return Promise.resolve(response(undefined, 204));
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			questions: [question('q1', 'Practice', 'practice')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getAllByRole('button', { name: /q1 prompt/ })[0]);
+		await fireEvent.change(screen.getByLabelText('Category', { selector: 'select#draft-category' }), { target: { value: 'uncategorized' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
+
+		save.resolve(response());
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+	});
+
+	it('queues a category rename with updated published snapshots', async () => {
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).endsWith('/categories/practice') && init?.method === 'PATCH') {
+				return Promise.resolve(response({
+					category: { ...category('practice', 'Architecture', 1) }
+				}));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			questions: [question('draft', 'Practice', 'stale-practice-id')],
+			publishedQuestions: [question('published', 'Practice', 'stale-practice-id')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.change(within(practiceRow as HTMLTableRowElement).getByLabelText('Category name: Practice'), {
+			target: { value: 'Architecture' }
+		});
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Save name' }));
+
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+		const putBody = JSON.parse(String((callsFor(fetchMock, 'PUT')[0]![1] as RequestInit).body)) as {
+			questions: Question[];
+			publishedQuestions: Question[];
+		};
+		expect(putBody.questions[0]).toMatchObject({ categoryId: 'practice', category: 'Architecture' });
+		expect(putBody.publishedQuestions[0]).toMatchObject({ categoryId: 'practice', category: 'Architecture' });
+	});
+
+	it('compensates a successful reorder PATCH when the sibling PATCH fails', async () => {
+		const categories = [uncategorized, category('practice', 'Practice', 1), category('delivery', 'Delivery', 2)];
+		const canonical = categories.map((item) => ({ ...item }));
+		let patchCount = 0;
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (init?.method === 'PATCH') {
+				patchCount += 1;
+				if (patchCount === 1) return Promise.resolve(response({ category: { ...categories[1], displayPosition: 2 } }));
+				if (patchCount === 2) return Promise.resolve(response({ error: 'Delivery reorder failed' }, 500));
+				return Promise.resolve(response({ category: { ...categories[1], displayPosition: 1 } }));
+			}
+			if (url === '/api/admin/categories') return Promise.resolve(response({ categories: canonical }));
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Move question down' }));
+
+		const status = await screen.findByRole('status');
+		expect(status.textContent).toContain('Delivery reorder failed');
+		expect(callsFor(fetchMock, 'PATCH')).toHaveLength(3);
+		expect(callsFor(fetchMock, 'GET')).toHaveLength(1);
+		const patchBodies = callsFor(fetchMock, 'PATCH').map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { displayPosition: number });
+		expect(patchBodies.map((body) => body.displayPosition)).toEqual([2, 1, 1]);
+	});
+
+	it('clears the active question category filter after deleting that category', async () => {
+		const categories = [uncategorized, category('practice', 'Practice', 1)];
+		const questions = [question('q1', 'Practice', 'practice'), question('legacy', 'Practice', 'uncategorized')];
+		const fetchMock = vi.fn((...request: [RequestInfo | URL, RequestInit?]) =>
+			request[1]?.method === 'DELETE' ? Promise.resolve(response(undefined, 204)) : Promise.resolve(response())
+		);
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories, questions }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Practice' } });
+		await fireEvent.click(screen.getAllByRole('button', { name: /q1 prompt/ })[0]);
+		await fireEvent.change(screen.getByLabelText('Category', { selector: 'select#draft-category' }), { target: { value: 'uncategorized' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await waitFor(() => expect((screen.getByLabelText('Category', { selector: 'select#question-category' }) as HTMLSelectElement).value).toBe(''));
+	});
+
+	it('persists and edits a new question with canonical Uncategorized fields', async () => {
+		const canonical = { id: 'uncat-id', name: 'Uncategorized', displayPosition: 0, system: true };
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [canonical] }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getAllByRole('button', { name: 'New question' })[0]);
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		const stateCall = callsFor(fetchMock, 'PUT')[0];
+		const savedState = JSON.parse(String((stateCall[1] as RequestInit).body)) as { questions: Question[] };
+		expect(savedState.questions.at(-1)).toMatchObject({ categoryId: 'uncat-id', category: 'Uncategorized' });
+		expect((screen.getByLabelText('Category', { selector: 'select#draft-category' }) as HTMLSelectElement).value).toBe('uncat-id');
+	});
+	it('blocks question mutation controls while category deletion is pending, then clears the block on failure', async () => {
+		const save = Promise.withResolvers<Response>();
+		const deleteRequest = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/state') return save.promise;
+			if (String(input).endsWith('/categories/practice') && init?.method === 'DELETE') return deleteRequest.promise;
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			questions: [question('q1', 'Practice', 'practice')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getAllByRole('button', { name: /q1 prompt/ })[0]);
+		await fireEvent.change(screen.getByLabelText('Category', { selector: 'select#draft-category' }), { target: { value: 'uncategorized' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
+		save.resolve(response());
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		expect((screen.getAllByRole('button', { name: 'New question' })[0] as HTMLButtonElement).disabled).toBe(true);
+		deleteRequest.resolve(response({ error: 'delete failed' }, 500));
+		await screen.findByText('delete failed');
+		expect((screen.getAllByRole('button', { name: 'New question' })[0] as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('filters migrated questions by category ID while showing the managed category name', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			questions: [question('migrated', 'Old practice name', 'practice')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		const filter = screen.getByLabelText('Category', { selector: 'select#question-category' }) as HTMLSelectElement;
+		expect(Array.from(filter.options).map((option) => [option.value, option.textContent])).toContainEqual(['practice', 'Practice']);
+		await fireEvent.change(filter, { target: { value: 'practice' } });
+		expect(screen.getAllByRole('button', { name: /migrated prompt/ })[0]).toBeTruthy();
+	});
+
+	it('blocks category deletion when a published snapshot references it', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			publishedQuestions: [question('published', 'Practice', 'stale-practice-id')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
+
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
+		expect(screen.getByRole('status').textContent).toContain('Categories with questions cannot be deleted.');
+	});
+
+	it('registers the sample category before persisting sample questions', async () => {
+		const sampleCategory = category('sample', 'Sample questions', 1);
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ category: sampleCategory }, 201));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add sample questions' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		expect(callsFor(fetchMock, 'POST')).toHaveLength(1);
+		const postBody = JSON.parse(String((callsFor(fetchMock, 'POST')[0][1] as RequestInit).body)) as { name: string };
+		expect(postBody.name).toBe('Sample questions');
+		const savedState = JSON.parse(String((callsFor(fetchMock, 'PUT')[0][1] as RequestInit).body)) as { questions: Question[] };
+		expect(savedState.questions).toHaveLength(3);
+		expect(savedState.questions.every((item) => item.categoryId === 'sample' && item.category === 'Sample questions')).toBe(true);
+	});
+
+	it('refreshes managed categories after a duplicate registration during CSV import', async () => {
+		const importedCategory = category('operations', 'Operations', 1);
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ error: 'Category already exists' }, 409));
+			}
+			if (String(input) === '/api/admin/categories') {
+				return Promise.resolve(response({ categories: [uncategorized, importedCategory] }));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const csv = new File(
+			['id,category,type,prompt,required,options\nimported, operations ,shortText,Imported prompt,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		const input = screen.getByLabelText('Import CSV') as HTMLInputElement;
+		await fireEvent.change(input, { target: { files: [csv] } });
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		expect(callsFor(fetchMock, 'POST')).toHaveLength(1);
+		expect(callsFor(fetchMock, 'GET')).toHaveLength(1);
+		const savedState = JSON.parse(String((callsFor(fetchMock, 'PUT')[0][1] as RequestInit).body)) as { questions: Question[] };
+		expect(savedState.questions.at(-1)).toMatchObject({ categoryId: 'operations', category: 'Operations' });
+	});
+
+	it('does not persist CSV questions when category registration fails', async () => {
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ error: 'Category service unavailable' }, 503));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const csv = new File(
+			['id,category,type,prompt,required,options\nfailed,Unavailable,shortText,No save,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [csv] } });
+		await waitFor(() => expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('Category service unavailable'))).toBe(true));
+		expect(callsFor(fetchMock, 'PUT')).toHaveLength(0);
+	});
+	it('deletes categories created before a later CSV category registration fails', async () => {
+		const firstCategory = category('operations', 'Operations', 1);
+		let registrations = 0;
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				registrations += 1;
+				return registrations === 1
+					? Promise.resolve(response({ category: firstCategory }, 201))
+					: Promise.resolve(response({ error: 'Category service unavailable' }, 503));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const csv = new File(
+			['id,category,type,prompt,required,options\nfirst,Operations,shortText,First,false,\nsecond,Architecture,shortText,Second,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [csv] } });
+		await waitFor(() => expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('Category service unavailable'))).toBe(true));
+
+		expect(callsFor(fetchMock, 'PUT')).toHaveLength(0);
+		const deletes = callsFor(fetchMock, 'DELETE');
+		expect(deletes).toHaveLength(1);
+		expect(String(deletes[0][0])).toBe('/api/admin/categories/operations');
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		expect(screen.queryByDisplayValue('Operations')).not.toBeNull();
+	});
+
+	it('rolls back managed categories when the state save fails and preserves that error', async () => {
+		const importedCategory = category('operations', 'Operations', 1);
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ category: importedCategory }, 201));
+			}
+			if (String(input) === '/api/admin/state' && init?.method === 'PUT') {
+				return Promise.resolve(response({ error: 'State write failed' }, 503));
+			}
+			if (String(input) === '/api/admin/categories/operations' && init?.method === 'DELETE') {
+				return Promise.resolve(response({ error: 'Cleanup failed' }, 503));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const csv = new File(
+			['id,category,type,prompt,required,options\nimported,Operations,shortText,Imported,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [csv] } });
+		await waitFor(() => expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('State write failed'))).toBe(true));
+
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1);
+		expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('Cleanup failed'))).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		expect(screen.queryByDisplayValue('Operations')).not.toBeNull();
+	});
+
+	it('retains created categories when cleanup and refresh both fail during rollback', async () => {
+		const importedCategory = category('operations', 'Operations', 1);
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ category: importedCategory }, 201));
+			}
+			if (String(input) === '/api/admin/state' && init?.method === 'PUT') {
+				return Promise.resolve(response({ error: 'State write failed' }, 503));
+			}
+			if (String(input) === '/api/admin/categories/operations' && init?.method === 'DELETE') {
+				return Promise.resolve(response({ error: 'Cleanup failed' }, 503));
+			}
+			if (String(input) === '/api/admin/categories') return Promise.resolve(response({ error: 'Refresh failed' }, 503));
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		const csv = new File(
+			['id,category,type,prompt,required,options\nimported,Operations,shortText,Imported,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [csv] } });
+		await waitFor(() => expect(screen.getAllByRole('status').some((node) => node.textContent?.includes('State write failed'))).toBe(true));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		expect(screen.queryByDisplayValue('Operations')).not.toBeNull();
+	});
+
+	it('locks question and import controls for the whole sample registration and save flow', async () => {
+		const registration = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') return registration.promise;
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized] }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		void fireEvent.click(screen.getByRole('button', { name: 'Add sample questions' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+
+		expect((screen.getAllByRole('button', { name: 'New question' })[0] as HTMLButtonElement).disabled).toBe(true);
+		expect((screen.getByLabelText('Import CSV') as HTMLInputElement).disabled).toBe(true);
+		registration.resolve(response({ category: category('sample', 'Sample questions', 1) }, 201));
+	});
+
+	it('defers unrelated user saves while category deletion is pending', async () => {
+		const deletion = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).endsWith('/categories/practice') && init?.method === 'DELETE') return deletion.promise;
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1)],
+			users: [{ id: 'u1', name: 'Admin', email: 'admin@example.com', role: 'admin', active: true }]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Users & access' }));
+		const role = screen.getByLabelText('Role: Admin') as HTMLSelectElement;
+		expect(role.disabled).toBe(true);
+		expect(role.value).toBe('admin');
+		deletion.resolve(response());
+	});
+
+	it('serializes category deletion behind sample registration and persistence', async () => {
+		const registration = Promise.withResolvers<Response>();
+		const deletion = Promise.withResolvers<Response>();
+		const sampleCategory = category('sample', 'Sample questions', 1);
+		let deleteCount = 0;
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') return registration.promise;
+			if (String(input).startsWith('/api/admin/categories/') && init?.method === 'DELETE') {
+				deleteCount += 1;
+				return deleteCount === 1 ? deletion.promise : Promise.resolve(response());
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('existing', 'Existing', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		void fireEvent.click(screen.getByRole('button', { name: 'Add sample questions' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		void fireEvent.click(screen.getAllByRole('button', { name: 'Delete category' })[1]);
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
+
+		registration.resolve(response({ category: sampleCategory }, 201));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+		expect(screen.getAllByRole('button', { name: /What is one architecture decision/ })[0]).toBeTruthy();
+		deletion.resolve(response());
+	});
+
+	it('serializes category deletion behind import file reading and persistence', async () => {
+		const fileText = Promise.withResolvers<string>();
+		const deletion = Promise.withResolvers<Response>();
+		const importedCategory = category('operations', 'Operations', 1);
+		const file = new File(
+			['id,category,type,prompt,required,options\nimported,Operations,shortText,Imported,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		vi.spyOn(file, 'text').mockReturnValue(fileText.promise);
+		let deleteCount = 0;
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') {
+				return Promise.resolve(response({ category: importedCategory }, 201));
+			}
+			if (String(input).startsWith('/api/admin/categories/') && init?.method === 'DELETE') {
+				deleteCount += 1;
+				return deleteCount === 1 ? deletion.promise : Promise.resolve(response());
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('existing', 'Existing', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [file] } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		void fireEvent.click(screen.getAllByRole('button', { name: 'Delete category' })[1]);
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
+
+		fileText.resolve(await file.arrayBuffer().then((bytes) => new TextDecoder().decode(bytes)));
+		await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+		deletion.resolve(response());
+	});
+
+	it('serializes category deletion behind import registration and persistence', async () => {
+		const registration = Promise.withResolvers<Response>();
+		const deletion = Promise.withResolvers<Response>();
+		const importedCategory = category('operations', 'Operations', 1);
+		let deleteCount = 0;
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input) === '/api/admin/categories' && init?.method === 'POST') return registration.promise;
+			if (String(input).startsWith('/api/admin/categories/') && init?.method === 'DELETE') {
+				deleteCount += 1;
+				return deleteCount === 1 ? deletion.promise : Promise.resolve(response());
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('existing', 'Existing', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		const csv = new File(
+			['id,category,type,prompt,required,options\nimported,Operations,shortText,Imported,false,'],
+			'questions.csv',
+			{ type: 'text/csv' }
+		);
+		await fireEvent.change(screen.getByLabelText('Import CSV'), { target: { files: [csv] } });
+		await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		void fireEvent.click(screen.getAllByRole('button', { name: 'Delete category' })[1]);
+		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
+
+		registration.resolve(response({ category: importedCategory }, 201));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+		await waitFor(() => expect(callsFor(fetchMock, 'DELETE')).toHaveLength(1));
+		deletion.resolve(response());
+	});

@@ -1,3 +1,24 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import TeamMemberCard from '../../lib/components/TeamMemberCard.svelte';
+	import { fetchTeamMembers } from '../../lib/team-client';
+	import type { TeamMember } from '../../lib/team';
+
+	let members = $state<TeamMember[]>([]);
+	let loading = $state(true);
+	let error = $state('');
+
+	onMount(async () => {
+		try {
+			members = await fetchTeamMembers();
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Unable to load team members';
+		} finally {
+			loading = false;
+		}
+	});
+</script>
+
 <svelte:head>
 	<title>About — State of Software Architecture</title>
 	<meta name="description" content="Purpose, scope, methodology, participation expectations, and privacy for the State of Software Architecture Survey." />
@@ -39,6 +60,33 @@
 	</ol>
 </section>
 
+<section id="team" class="team-section" aria-labelledby="team-heading">
+	<div class="team-intro">
+		<p class="eyebrow">The survey team</p>
+		<h2 id="team-heading">Meet the <span>team.</span></h2>
+		<p class="lead">A small group making architecture practice easier to understand, discuss, and improve.</p>
+	</div>
+
+	<div class="section-heading">
+		<p class="eyebrow">People behind the study</p>
+		<h2>Different perspectives.<br /><span>One shared picture.</span></h2>
+	</div>
+
+	{#if loading}
+		<p role="status">Loading team members…</p>
+	{:else if error}
+		<p class="form-error" role="alert">{error}</p>
+	{:else if members.length === 0}
+		<p>No team members have been added yet.</p>
+	{:else}
+		<div class="member-grid">
+			{#each members as member (member.id)}
+				<TeamMemberCard {member} />
+			{/each}
+		</div>
+	{/if}
+</section>
+
 <section class="participation-panel">
 	<div>
 		<p class="eyebrow">Participation</p>
@@ -46,3 +94,29 @@
 	</div>
 	<a class="button primary" href="/survey">Take the survey <span aria-hidden="true">↗</span></a>
 </section>
+
+<style>
+	.team-section {
+		padding: 88px 5vw 110px;
+	}
+
+	.team-section > .team-intro {
+		margin-bottom: 44px;
+	}
+
+	.team-section > .section-heading {
+		margin-bottom: 44px;
+	}
+
+	.member-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: 20px;
+	}
+
+	@media (max-width: 560px) {
+		.team-section {
+			padding: 70px 20px 80px;
+		}
+	}
+</style>

@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import favicon from '#lib/assets/favicon.svg';
+	import AnalyticsConsent from '#lib/components/AnalyticsConsent.svelte';
 	import LoginButton from '#lib/components/LoginButton.svelte';
 	import LogoutButton from '#lib/components/LogoutButton.svelte';
 	import Profile from '#lib/components/Profile.svelte';
+	import { pageView, type AnalyticsRouteCategory } from '../lib/analytics';
 	import type { LayoutProps } from './$types';
 	import '../app.css';
 
@@ -14,6 +17,16 @@
 		menuOpen = !menuOpen;
 	}
 
+	function routeCategory(pathname: string): AnalyticsRouteCategory {
+		if (pathname === '/survey' || pathname.startsWith('/survey/')) return 'survey';
+		if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
+		return 'public';
+	}
+
+	afterNavigate(({ to }) => {
+		const pathname = to?.url.pathname ?? window.location.pathname;
+		pageView(routeCategory(pathname));
+	});
 </script>
 
 <svelte:head>
@@ -36,7 +49,6 @@
 	<nav id="main-navigation" class={{ open: menuOpen }} aria-label="Primary navigation">
 		<a href="/">Home</a>
 		<a href="/about">About</a>
-		<a href="/team">Team</a>
 		<a href="/contact">Contact</a>
 		{#if data.user}
 			<Profile />
@@ -67,10 +79,11 @@
 	</div>
 	<div class="footer-links">
 		<a href="/about">About</a>
-		<a href="/team">Team</a>
 		<a href="/contact">Contact</a>
 		<a href="/survey">Survey portal</a>
 		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a><a href="/admin/team">Team management</a>{/if}
 	</div>
 	<p class="copyright">© 2026 State of Software Architecture</p>
 </footer>
+
+<AnalyticsConsent />

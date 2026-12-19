@@ -90,12 +90,12 @@
 	<div class="admin-main">
 		<header class="admin-topbar">
 			<div class="breadcrumb"><span>Administration</span><span aria-hidden="true">/</span><strong>Team members</strong></div>
-			<div class="topbar-actions"><span class="save-state">Database connected</span><a class="return-link" href="/team">View public team →</a></div>
+			<div class="topbar-actions"><span class="save-state">Database connected</span><a class="return-link" href="/about#team">View public team →</a></div>
 		</header>
 
 		<section class="admin-content">
 			<div class="page-heading">
-				<div><p class="eyebrow">Administration</p><h1>Team members</h1><p>Manage the text displayed on the public team page.</p></div>
+				<div><p class="eyebrow">Administration</p><h1>Team members</h1><p>Manage the text displayed in the team section on the public About page.</p></div>
 				<div class="page-heading-actions"><button class="action-button primary-action" type="button" onclick={() => { editing = undefined; formOpen = true; }}>Add member</button></div>
 			</div>
 

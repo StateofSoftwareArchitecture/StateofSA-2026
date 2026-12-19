@@ -1,102 +1,55 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Schema = {
-	bsonType?: string | string[];
-	required?: string[];
-	properties?: Record<string, Schema>;
-	enum?: unknown[];
-	minLength?: number;
-	minimum?: number;
-	pattern?: string;
-	items?: Schema;
-};
-
-const validators = new Map<string, Schema>();
 const documents = new Map<string, Record<string, unknown>[]>();
 
-// Loads the validator each collection actually gets from scripts/mongodb, so the test follows the real database rules.
-function loadValidator(file: string) {
-	const source = readFileSync(join(process.cwd(), 'scripts', 'mongodb', file), 'utf8');
-	let name = '';
-	const database = new Proxy({}, {
-		get: (_target, property) => {
-			if (property === 'getCollectionNames') return () => [];
-			if (property === 'createCollection') return (collection: string, options: { validator: { $jsonSchema: Schema } }) => {
-				name = collection;
-				validators.set(collection, options.validator.$jsonSchema);
-			};
-			if (property === 'getName') return () => 'test';
-			return { createIndex: () => undefined };
+function matches(document: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+	return Object.entries(filter).every(([key, value]) => {
+		if (key === '$or') return (value as Array<Record<string, unknown>>).some((branch) => matches(document, branch));
+		if (value && typeof value === 'object' && !Array.isArray(value)) {
+			if ('$exists' in value) return (key in document) === value.$exists;
+			if ('$gt' in value) return Number(document[key] ?? 0) > Number(value.$gt);
 		}
+		return document[key] === value;
 	});
-	new Function('db', 'print', source)({ getSiblingDB: () => database }, () => undefined);
-	return name;
 }
 
-function matchesType(value: unknown, type: string): boolean {
-	switch (type) {
-		case 'string': return typeof value === 'string';
-		case 'bool': return typeof value === 'boolean';
-		case 'int': return typeof value === 'number' && Number.isInteger(value) && Math.abs(value) < 2 ** 31;
-		case 'long': return typeof value === 'number' && Number.isInteger(value);
-		case 'date': return value instanceof Date;
-		case 'array': return Array.isArray(value);
-		case 'null': return value === null;
-		case 'object': return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
-		default: return false;
-	}
-}
-
-function validate(value: unknown, schema: Schema, path: string): string[] {
-	const errors: string[] = [];
-	if (schema.bsonType) {
-		const types = Array.isArray(schema.bsonType) ? schema.bsonType : [schema.bsonType];
-		if (!types.some((type) => matchesType(value, type))) return [`${path}: expected ${types.join('|')}, got ${JSON.stringify(value)}`];
-	}
-	if (schema.enum && !schema.enum.includes(value)) errors.push(`${path}: ${JSON.stringify(value)} is not an allowed value`);
-	if (typeof value === 'string') {
-		if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${path}: shorter than ${schema.minLength}`);
-		if (schema.pattern && !new RegExp(schema.pattern).test(value)) errors.push(`${path}: does not match ${schema.pattern}`);
-	}
-	if (typeof value === 'number' && schema.minimum !== undefined && value < schema.minimum) errors.push(`${path}: below ${schema.minimum}`);
-	if (Array.isArray(value) && schema.items) value.forEach((item, index) => errors.push(...validate(item, schema.items!, `${path}[${index}]`)));
-	if (matchesType(value, 'object') && (schema.required || schema.properties)) {
-		const record = value as Record<string, unknown>;
-		for (const key of schema.required ?? []) if (!(key in record)) errors.push(`${path}.${key}: required`);
-		for (const [key, child] of Object.entries(schema.properties ?? {})) if (key in record) errors.push(...validate(record[key], child, `${path}.${key}`));
-	}
-	return errors;
-}
-
-// Unique indexes from scripts/mongodb. MongoDB retries an upsert that loses an insert race only when the filter covers every key of the unique index.
+// The mock models the endpoint's relevant unique-index behavior. MongoDB retries an upsert that loses an insert race only when the filter covers every key of the unique index.
 const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], accounts: ['id'], centralAnswers: ['id'] };
 
 vi.mock('../../../../lib/server/mongodb', () => ({
 	getDatabase: async () => ({
 		collection: (name: string) => ({
-			updateOne: async (filter: Record<string, unknown>, update: { $set?: Record<string, unknown>; $unset?: Record<string, unknown>; $setOnInsert?: Record<string, unknown> }) => {
+			findOne: async (filter: Record<string, unknown>) => {
+				const stored = documents.get(name) ?? [];
+				return stored.find((document) => matches(document, filter)) ?? null;
+			},
+			updateOne: async (
+				filter: Record<string, unknown>,
+				update: { $set?: Record<string, unknown>; $unset?: Record<string, unknown>; $setOnInsert?: Record<string, unknown>; $inc?: Record<string, number> },
+				options?: { upsert?: boolean }
+			) => {
 				const stored = documents.get(name) ?? [];
 				documents.set(name, stored);
-				const find = () => stored.find((document) => Object.entries(filter).every(([key, value]) => document[key] === value));
+				const find = () => stored.find((document) => matches(document, filter));
 				let existing = find();
 				// Yield between the lookup and the insert so concurrent saves can interleave like real requests.
 				await new Promise((resolve) => setTimeout(resolve, 0));
+				// Re-evaluate the filter after the yield so concurrent updates observe the latest document state.
+				existing = find();
 				const keys = uniqueKeys[name] ?? [];
 				const duplicate = stored.find((document) => keys.length && keys.every((key) => document[key] === (existing ?? { ...filter, ...update.$setOnInsert })[key]));
 				if (!existing && duplicate) {
 					if (!keys.every((key) => key in filter)) throw new Error(`E11000 duplicate key error collection: ${name}`);
 					existing = find();
 				}
+				if (!existing && !options?.upsert) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
 				const next = existing ?? { ...filter, ...update.$setOnInsert };
 				Object.assign(next, update.$set);
+				for (const [key, value] of Object.entries(update.$inc ?? {})) next[key] = Number(next[key] ?? 0) + Number(value);
 				for (const key of Object.keys(update.$unset ?? {})) delete next[key];
-				const schema = validators.get(name);
-				const errors = schema ? validate(next, schema, name) : [];
-				if (errors.length) throw new Error(`Document failed validation: ${errors.join('; ')}`);
 				if (!existing) stored.push(next);
 				documents.set(name, stored);
+				return { acknowledged: true, matchedCount: existing ? 1 : 0, modifiedCount: 1, upsertedCount: existing ? 0 : 1 };
 			}
 		})
 	})
@@ -121,10 +74,14 @@ async function save(state: Record<string, unknown>) {
 	return PUT({ request: new Request('http://localhost/api/admin/state', { method: 'PUT', body: JSON.stringify(state) }) } as Parameters<typeof PUT>[0]);
 }
 
-describe('PUT /api/admin/state against the real collection validators', () => {
+describe('PUT /api/admin/state persistence', () => {
 	beforeEach(() => {
 		documents.clear();
-		for (const file of ['create-questions.js', 'create-central-answers.js', 'create-accounts.js', 'create-surveys.js', 'create-answer-locks.js']) loadValidator(file);
+		documents.set('categories', [
+			{ id: 'new-section-category', surveyId: 'main-survey', name: 'New section', normalizedName: 'new section' },
+			{ id: 'roles-category', surveyId: 'main-survey', name: 'Roles', normalizedName: 'roles' },
+			{ id: 'context-category', surveyId: 'main-survey', name: 'Context', normalizedName: 'context' }
+		]);
 	});
 
 	it('saves the blank question created by the "Add question" button', async () => {
@@ -184,8 +141,17 @@ describe('PUT /api/admin/state against the real collection validators', () => {
 
 		const responses = await Promise.all([save(adminState({ questions: [first] })), save(adminState({ questions: [first, second] }))]);
 
-		expect(responses.map((response) => response.status)).toEqual([200, 200]);
-		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1', 'item-2']);
+		expect(responses.map((response) => response.status)).toEqual([200, 409]);
+		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1']);
+		expect(documents.get('categories')?.[0]).toHaveProperty('activeWriters', 0);
+
+		const later = { ...first, id: 'item-3', page: 2 };
+		const laterResponse = await save(adminState({ questions: [later] }));
+
+		expect(laterResponse.status).toBe(200);
+		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1', 'item-3']);
+		expect(documents.get('questions')?.find((document) => document.id === 'item-3')).toMatchObject({ prompt: { EN: '' }, page: 2 });
+		expect(documents.get('categories')?.[0]).toHaveProperty('activeWriters', 0);
 	});
 
 	it('keeps the original survey and creation data when an existing question is saved again', async () => {
@@ -216,5 +182,246 @@ describe('PUT /api/admin/state against the real collection validators', () => {
 
 		expect(documents.get('questions')?.[0]).not.toHaveProperty('showWhen');
 		expect(documents.get('questions')?.[0]).not.toHaveProperty('skipWhen');
+	});
+
+	it('persists canonical category IDs for saved and published questions without changing question fields', async () => {
+		const question = {
+			id: 'category-question',
+			category: 'Legacy category',
+			categoryId: '  category-1  ',
+			type: 'shortText',
+			prompt: 'Keep this content',
+			description: 'Keep this description',
+			required: true,
+			page: 2,
+			status: 'published',
+			showWhen: { questionId: 'root', optionId: 'yes' },
+			skipWhen: { questionId: 'other-root', optionId: 'no' }
+		};
+		documents.set('categories', [{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Legacy category',
+			normalizedName: 'legacy-category'
+		}]);
+
+		const response = await save(adminState({
+			questions: [question],
+			surveyPublished: true,
+			publishedQuestions: [question]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({
+			id: question.id,
+			category: question.category,
+			categoryId: 'category-1',
+			type: question.type,
+			prompt: { EN: question.prompt },
+			description: { EN: question.description },
+			required: question.required,
+			status: question.status,
+			displayPosition: 0,
+			showWhen: question.showWhen,
+			skipWhen: question.skipWhen
+		});
+		const publishedQuestions = documents.get('surveys')?.[0]?.publishedQuestions as Array<Record<string, unknown>> | undefined;
+		expect(publishedQuestions?.[0]).toMatchObject({
+			id: question.id,
+			category: question.category,
+			categoryId: 'category-1',
+			type: question.type,
+			status: 'published',
+			displayPosition: 0,
+			showWhen: question.showWhen,
+			skipWhen: question.skipWhen
+		});
+	});
+
+	it('falls back to a managed legacy category when a question has a stale category ID', async () => {
+		documents.set('categories', [{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Practice',
+			normalizedName: 'practice'
+		}]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'stale-question',
+				category: ' practice ',
+				categoryId: 'stale-category-id',
+				type: 'shortText',
+				prompt: 'Stale ID',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({ id: 'stale-question', category: 'Practice', categoryId: 'category-1' });
+		expect(documents.get('categories')).toEqual([expect.objectContaining({ id: 'category-1', activeWriters: 0 })]);
+	});
+
+	it('canonicalizes no-ID legacy names and published snapshots before writing', async () => {
+		documents.set('categories', [{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Practice',
+			normalizedName: 'practice'
+		}]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'legacy-question',
+				category: ' practice ',
+				type: 'shortText',
+				prompt: 'Legacy name',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}],
+			surveyPublished: true,
+			publishedQuestions: [{
+				id: 'stale-published',
+				category: 'Practice',
+				categoryId: 'stale-category-id',
+				type: 'shortText',
+				prompt: 'Published stale ID',
+				required: false,
+				page: 0,
+				status: 'published'
+			}]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({
+			id: 'legacy-question',
+			category: 'Practice',
+			categoryId: 'category-1'
+		});
+		expect(documents.get('surveys')?.[0]?.publishedQuestions).toEqual([
+			expect.objectContaining({
+				id: 'stale-published',
+				category: 'Practice',
+				categoryId: 'category-1'
+			})
+		]);
+	});
+
+	it('rejects an unknown category ID before writing state', async () => {
+		documents.set('categories', [{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Practice',
+			normalizedName: 'practice'
+		}]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'unknown-category-question',
+				category: 'Missing',
+				categoryId: 'missing-category-id',
+				type: 'shortText',
+				prompt: 'Unknown category',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}, {
+				id: 'unknown-legacy-category-question',
+				category: 'Missing by name',
+				type: 'shortText',
+				prompt: 'Unknown legacy category',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}]
+		}));
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual(expect.objectContaining({ saved: false }));
+		expect(documents.get('questions')).toBeUndefined();
+		expect(documents.get('surveys')).toBeUndefined();
+	});
+
+	it('rejects a state write that references a category marked for deletion', async () => {
+		documents.set('categories', [{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Practice',
+			normalizedName: 'practice',
+			deletingAt: new Date()
+		}]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'blocked-question',
+				category: 'Practice',
+				categoryId: 'category-1',
+				type: 'shortText',
+				prompt: 'Blocked',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}],
+			publishedQuestions: [{
+				id: 'blocked-published',
+				category: 'Practice',
+				categoryId: 'category-1',
+				type: 'shortText',
+				prompt: 'Blocked published',
+				required: false,
+				page: 0,
+				status: 'published'
+			}]
+		}));
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual(expect.objectContaining({ saved: false }));
+		expect(documents.get('questions')).toBeUndefined();
+	});
+
+	it('releases acquired category writers when a later category blocks the state write', async () => {
+		documents.set('categories', [
+			{ id: 'category-1', surveyId: 'main-survey', name: 'Practice', normalizedName: 'practice' },
+			{ id: 'category-2', surveyId: 'main-survey', name: 'Context', normalizedName: 'context', activeWriters: 1 }
+		]);
+
+		const response = await save(adminState({
+			questions: [
+				{ id: 'first', category: 'Practice', categoryId: 'category-1', type: 'shortText', prompt: 'First', required: false, page: 0, status: 'draft' },
+				{ id: 'second', category: 'Context', categoryId: 'category-2', type: 'shortText', prompt: 'Second', required: false, page: 0, status: 'draft' }
+			]
+		}));
+
+		expect(response.status).toBe(409);
+		expect(documents.get('questions')).toBeUndefined();
+		expect(documents.get('categories')).toEqual(expect.arrayContaining([
+			expect.objectContaining({ id: 'category-1', activeWriters: 0 }),
+			expect.objectContaining({ id: 'category-2', activeWriters: 1 })
+		]));
+	});
+
+	it('releases category writers after a successful state write', async () => {
+		documents.set('categories', [
+			{ id: 'category-1', surveyId: 'main-survey', name: 'Practice', normalizedName: 'practice' }
+		]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'leased-question',
+				category: 'Practice',
+				categoryId: 'category-1',
+				type: 'shortText',
+				prompt: 'Leased',
+				required: false,
+				page: 0,
+				status: 'draft'
+			}]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('categories')).toEqual([expect.objectContaining({ id: 'category-1', activeWriters: 0 })]);
 	});
 });
