@@ -20,6 +20,8 @@ body {
 }
 button, select, input, textarea { font: inherit; }
 a { color: inherit; text-decoration: none; }
+p a, li a, td a, dd a { color: var(--tertiary); text-decoration: underline; text-underline-offset: 3px; }
+p a:hover, li a:hover, td a:hover, dd a:hover { color: var(--hover); }
 img { max-width: 100%; }
 .sr-only {
 	position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
