@@ -7,17 +7,25 @@ describe('createSaveQueue', () => {
 		let maxRunning = 0;
 		const order: number[] = [];
 		let call = 0;
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const persist = createSaveQueue(async () => {
 			const id = ++call;
 			running++;
 			maxRunning = Math.max(maxRunning, running);
-			await new Promise((resolve) => setTimeout(resolve, 5));
+			if (id === 1) {
+				started.resolve();
+				await release.promise;
+			}
 			order.push(id);
 			running--;
 			return true;
 		});
 
-		await Promise.all([persist(), persist(), persist()]);
+		const saves = Promise.all([persist(), persist(), persist()]);
+		await started.promise;
+		release.resolve();
+		await saves;
 
 		expect(maxRunning).toBe(1);
 		expect(order).toEqual([1, 2, 3]);
@@ -29,5 +37,36 @@ describe('createSaveQueue', () => {
 
 		expect(await persist()).toBe(false);
 		expect(await persist()).toBe(true);
+	});
+
+	it('runs a category operation after pending saves and saves its updated state before the next operation', async () => {
+		const events: string[] = [];
+		const firstStarted = Promise.withResolvers<void>();
+		const firstRelease = Promise.withResolvers<void>();
+		let saveCall = 0;
+		const persist = createSaveQueue(async () => {
+			saveCall++;
+			events.push(`save-${saveCall}-start`);
+			if (saveCall === 1) {
+				firstStarted.resolve();
+				await firstRelease.promise;
+			}
+			events.push(`save-${saveCall}-end`);
+			return true;
+		});
+
+		const pendingSave = persist();
+		await firstStarted.promise;
+		const categoryOperation = persist.enqueue(async (save) => {
+			events.push('category-operation');
+			const saved = await save();
+			events.push(`category-save-${saved}`);
+			return saved;
+		});
+		firstRelease.resolve();
+
+		await Promise.all([pendingSave, categoryOperation]);
+
+		expect(events).toEqual(['save-1-start', 'save-1-end', 'category-operation', 'save-2-start', 'save-2-end', 'category-save-true']);
 	});
 });

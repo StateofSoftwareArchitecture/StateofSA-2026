@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
+import { listCategories } from '../../lib/server/categories';
 import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
 import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
@@ -9,10 +10,12 @@ import type { SurveyQuestion } from '../../lib/survey/model';
 
 export const prerender = false;
 
-function toQuestion(document: Record<string, unknown>): SurveyQuestion & { status?: string } {
+function toQuestion(document: Record<string, unknown>, categoryNames: ReadonlyMap<string, string>): SurveyQuestion & { status?: string } {
+	const categoryId = typeof document.categoryId === 'string' ? document.categoryId.trim() : '';
 	return {
 		id: String(document.id),
-		category: normalizeQuestionCategory(document.category),
+		category: categoryId ? categoryNames.get(categoryId) ?? normalizeQuestionCategory(document.category) : normalizeQuestionCategory(document.category),
+		categoryId: categoryId || undefined,
 		type: document.type as SurveyQuestion['type'],
 		prompt: typeof document.prompt === 'object' ? String((document.prompt as Record<string, unknown>).EN ?? '') : String(document.prompt ?? ''),
 		description: typeof document.description === 'object' ? String((document.description as Record<string, unknown>).EN ?? '') : document.description as string | undefined,
@@ -31,6 +34,11 @@ function toQuestion(document: Record<string, unknown>): SurveyQuestion & { statu
 	};
 }
 
+async function categoryNamesFor(database: Parameters<typeof listCategories>[0], surveyId: string): Promise<ReadonlyMap<string, string>> {
+	const categories = await listCategories(database, surveyId);
+	return new Map(categories.map((category) => [category.id, category.name]));
+}
+
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const previewQueryValue = '1';
 	const ascendingSortDirection = 1;
@@ -40,8 +48,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	const database = await getDatabase();
 	if (preview) {
+		const categoryNames = await categoryNamesFor(database, defaultSurveyId);
 		const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
-		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
+		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map((document) => toQuestion(document, categoryNames)), isAuthenticated: Boolean(locals.user) };
 	}
 
 	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
@@ -74,5 +83,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		? []
 		: await database.collection('questions').find({ surveyId: defaultSurveyId, status: publishedQuestionStatus }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
 	const documents = selectPublishedQuestionDocuments(surveyDocument, fallbackDocuments);
-	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map(toQuestion), isAuthenticated: Boolean(locals.user) };
+	const categoryNames = await categoryNamesFor(database, defaultSurveyId);
+	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map((document) => toQuestion(document, categoryNames)), isAuthenticated: Boolean(locals.user) };
 };

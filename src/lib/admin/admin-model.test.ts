@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	assignCentralAnswer,
+	canDeleteCategory,
+	categoryHasReferences,
 	cloneQuestion,
 	createCloneIdFactory,
 	createDraftQuestion,
@@ -8,16 +10,47 @@ import {
 	filterQuestions,
 	getDisplayRuleRoots,
 	getQuestionCategories,
+	getQuestionCategorySelection,
+	countQuestionsInCategory,
 	moveQuestion,
 	normalizeQuestionCategory,
 	questionCategoryLabel,
 	reconcileCentralAnswerUsage,
+	renameQuestionCategory,
+	renameQuestionCategoryFilter,
+	setQuestionCategory,
 	updateQuestion,
 	validateImportedPipedPrompts,
-	validateQuestion
+	validateQuestion,
+	collectQuestionValidationIssues
 } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
 describe('advanced question administration', () => {
+	it('collects readable structured issues for active questions', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'yes', label: 'Yes' }] },
+			{
+				id: 'branch',
+				category: 'Routing',
+				type: 'shortText',
+				prompt: 'Follow-up question',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'later', optionId: 'yes', operator: 'selected' }] }
+			},
+			{ id: 'later', category: 'Context', type: 'single', prompt: 'Later question', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'retired', category: 'Old', type: 'shortText', prompt: '', status: 'retired' } as SurveyQuestion
+		];
+
+		expect(collectQuestionValidationIssues(questions)).toEqual([
+			{
+				questionId: 'branch',
+				questionPrompt: 'Follow-up question',
+				questionCategory: 'Routing',
+				code: 'branch-forward-reference',
+				message: 'This conditional question refers to a later question. Move the controlling question earlier in the survey.'
+			}
+		]);
+	});
+
 	it('validates rule references against the ordered question list', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] },
@@ -111,6 +144,45 @@ describe('advanced question administration', () => {
 
 		expect(validateQuestion(branch, [root, branch])).toContain('branch-unknown-question');
 	});
+	it('rejects empty compound condition blocks and conditions', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const emptyBlock = {
+			id: 'empty-block',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Empty block',
+			showWhen: { mode: 'all', blocks: [{ mode: 'all', conditions: [] }] }
+		} as SurveyQuestion;
+		const emptyRule = {
+			id: 'empty-rule',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Empty rule',
+			showWhen: { mode: 'all', blocks: [] }
+		} as SurveyQuestion;
+
+		expect(validateQuestion(emptyBlock, [root, emptyBlock])).toContain('branch-condition');
+		expect(validateQuestion(emptyRule, [root, emptyRule])).toContain('branch-block');
+	});
+
+	it('validates references in every condition block', () => {
+		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
+		const branch = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Grouped branch',
+			showWhen: {
+				mode: 'all',
+				blocks: [
+					{ mode: 'any', conditions: [{ questionId: 'root', optionId: 'yes', operator: 'selected' }] },
+					{ mode: 'all', conditions: [{ questionId: 'missing', optionId: 'yes', operator: 'selected' }] }
+				]
+			}
+		} as SurveyQuestion;
+
+		expect(validateQuestion(branch, [root, branch])).toContain('branch-unknown-question');
+	});
 
 	it('validates piped prompt references against ordered questions', () => {
 		const root: SurveyQuestion = { id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] };
@@ -141,15 +213,37 @@ describe('advanced question administration', () => {
 		expect(issues[3]).toEqual([]);
 	});
 
-	it('filters questions by both category and text and lists dynamic categories', () => {
+	it('filters questions by canonical category ID and text and lists dynamic categories', () => {
 		const questions: SurveyQuestion[] = [
-			{ id: 'one', category: 'Context', type: 'shortText', prompt: 'Architecture role' },
-			{ id: 'two', category: 'Practice', type: 'shortText', prompt: 'Architecture challenge' },
+			{ id: 'one', category: 'Context', categoryId: 'context', type: 'shortText', prompt: 'Architecture role' },
+			{ id: 'two', category: 'Practice', categoryId: 'practice', type: 'shortText', prompt: 'Architecture challenge' },
 			{ id: 'three', category: '', type: 'shortText', prompt: 'Career path' }
 		];
+		const categories = [
+			{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true },
+			{ id: 'context', name: 'Context', displayPosition: 1, system: false },
+			{ id: 'practice', name: 'Practice', displayPosition: 2, system: false }
+		];
 
-		expect(filterQuestions(questions, 'architecture', 'Practice').map((question) => question.id)).toEqual(['two']);
+		expect(filterQuestions(questions, 'architecture', 'practice', categories).map((question) => question.id)).toEqual(['two']);
 		expect(getQuestionCategories(questions)).toEqual(['Context', 'Practice', 'Uncategorized']);
+	});
+
+	it('keeps migrated questions visible when their category text is stale but category ID is canonical', () => {
+		const categories = [
+			{ id: 'practice', name: 'Practice', displayPosition: 1, system: false }
+		];
+		const migrated: SurveyQuestion = {
+			id: 'migrated',
+			category: 'Old practice name',
+			categoryId: 'practice',
+			type: 'shortText',
+			prompt: 'Architecture challenge'
+		};
+
+		expect(filterQuestions([migrated], '', 'practice', categories).map((question) => question.id)).toEqual(['migrated']);
+		expect(filterQuestions([migrated], 'Practice', '', categories).map((question) => question.id)).toEqual(['migrated']);
+		expect(getQuestionCategories([migrated], categories)).toEqual(['Practice']);
 	});
 
 	it('deep-clones a question tree with fresh IDs and draft status', () => {
@@ -215,6 +309,84 @@ const questions: SurveyQuestion[] = [
 	{ id: 'confidence', category: 'Practice', type: 'scale', prompt: 'How confident?', min: 1, max: 5, required: true }
 ];
 
+describe('admin category model', () => {
+	const categories = [
+		{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true, questionCount: 0 },
+		{ id: 'context', name: 'Context', displayPosition: 1, system: false, questionCount: 2 },
+		{ id: 'practice', name: 'Practice', displayPosition: 2, system: false, questionCount: 0 }
+	];
+
+	it('resolves a legacy question to its persisted category and synchronizes both fields', () => {
+		const selection = getQuestionCategorySelection({ category: ' Practice ', categoryId: undefined }, categories);
+
+		expect(selection).toEqual({ categoryId: 'practice', category: 'Practice' });
+	});
+
+	it('falls back legacy questions to Uncategorized when their category is not persisted', () => {
+		const selection = getQuestionCategorySelection({ category: 'Legacy section', categoryId: undefined }, categories);
+
+		expect(selection).toEqual({ categoryId: 'uncategorized', category: 'Uncategorized' });
+	});
+
+	it('applies a persisted category selection to both draft fields', () => {
+		const question = { id: 'q1', category: 'Context', categoryId: 'context', type: 'shortText' as const, prompt: 'Question' };
+		const updated = setQuestionCategory(question, 'practice', categories);
+
+		expect(updated).toMatchObject({ categoryId: 'practice', category: 'Practice' });
+	});
+
+	it('detects saved and unsaved references before deletion', () => {
+		const savedLegacy = { id: 'legacy', category: 'Practice', type: 'shortText' as const, prompt: 'Legacy' };
+		const savedById = { id: 'saved', category: 'Other', categoryId: 'practice', type: 'shortText' as const, prompt: 'Saved' };
+		const staleByName = { id: 'stale', category: 'Practice', categoryId: 'stale-id', type: 'shortText' as const, prompt: 'Stale' };
+		const draft = { id: 'draft', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Draft' };
+		const unrelated = { id: 'other', category: 'Other', type: 'shortText' as const, prompt: 'Other' };
+
+		expect(categoryHasReferences(categories[2], [savedLegacy], null)).toBe(true);
+		expect(categoryHasReferences(categories[2], [savedById], null)).toBe(true);
+		expect(categoryHasReferences(categories[2], [staleByName], null, categories)).toBe(true);
+		expect(categoryHasReferences(categories[2], [unrelated], draft)).toBe(true);
+		expect(categoryHasReferences(categories[2], [unrelated], null)).toBe(false);
+	});
+
+	it('updates both category fields for ID-backed, stale-ID, and legacy questions after a rename', () => {
+		const managedCategories = categories;
+		const renamed = { id: 'q1', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Question' };
+		const legacy = { id: 'q2', category: ' Practice ', type: 'shortText' as const, prompt: 'Legacy' };
+		const stale = { id: 'q3', category: 'Practice', categoryId: 'stale-id', type: 'shortText' as const, prompt: 'Stale' };
+		const other = { id: 'q4', category: 'Practice', categoryId: 'context', type: 'shortText' as const, prompt: 'Other' };
+
+		expect(renameQuestionCategory(renamed, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(legacy, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(stale, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toMatchObject({ categoryId: 'practice', category: 'Delivery' });
+		expect(renameQuestionCategory(other, { id: 'practice', name: 'Delivery' }, 'Practice', managedCategories)).toEqual(other);
+	});
+
+	it('rejects deletion of protected or used categories', () => {
+		expect(canDeleteCategory(categories[0])).toBe(false);
+		expect(canDeleteCategory(categories[1])).toBe(false);
+		expect(canDeleteCategory(categories[2])).toBe(true);
+	});
+	it('updates an active category filter when a rename changes only its letter case', () => {
+		expect(renameQuestionCategoryFilter('pRACTICE', 'Practice', 'Delivery')).toBe('Delivery');
+		expect(renameQuestionCategoryFilter('Other', 'Practice', 'Delivery')).toBe('Other');
+	});
+
+	it('derives a zero category count after moving its final question', () => {
+		const currentQuestions = [{ id: 'q1', category: 'Practice', categoryId: 'practice', type: 'shortText' as const, prompt: 'Question' }];
+		const movedQuestions = currentQuestions.map((question) => ({ ...question, category: 'Context', categoryId: 'context' }));
+
+		expect(countQuestionsInCategory(currentQuestions, categories[2], categories)).toBe(1);
+		expect(countQuestionsInCategory(movedQuestions, categories[2], categories)).toBe(0);
+	});
+
+	it('rejects deletion of protected or used categories', () => {
+		expect(canDeleteCategory(categories[0])).toBe(false);
+		expect(canDeleteCategory(categories[1])).toBe(false);
+		expect(canDeleteCategory(categories[2])).toBe(true);
+	});
+});
+
 describe('admin question model', () => {
 	it('rejects a move that places a branch question before its root', () => {
 		const result = moveQuestion(questions, 'follow-up', -1, false);
@@ -263,6 +435,25 @@ describe('admin question model', () => {
 		expect(validateQuestion({ id: 'scale', category: 'Practice', type: 'scale', prompt: 'Confidence', min: 5, max: 1 })).toEqual(['scale-range']);
 		expect(validateQuestion({ id: 'country', category: 'Context', type: 'dropdown', prompt: 'Country', options: [] })).toEqual(['options']);
 		expect(validateQuestion({ id: 'industry', category: 'Context', type: 'single', prompt: 'Industry', options: [{ id: 'a', label: 'Other', hasDetail: true }, { id: 'b', label: 'Another', hasDetail: true }] })).toEqual(['multiple-detail-options']);
+	});
+	it('validates imported multiselect maxima as positive integers without changing scale or numeric max semantics', () => {
+		const imported: SurveyQuestion = {
+			id: 'practices',
+			category: 'Practice',
+			type: 'multi',
+			prompt: 'Which practices?',
+			options: [{ id: 'reviews', label: 'Reviews' }, { id: 'testing', label: 'Testing' }]
+		};
+
+		expect(validateQuestion({ ...imported, max: 1 })).toEqual([]);
+		expect(validateQuestion({ ...imported, max: undefined })).toEqual([]);
+		expect(validateQuestion({ ...imported, max: 0 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: -1 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: 1.5 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: Number.NaN })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: Number.POSITIVE_INFINITY })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, type: 'scale', min: 5, max: 1 })).toEqual(['scale-range']);
+		expect(validateQuestion({ ...imported, type: 'numeric', min: 5, max: 1 })).toEqual(['numeric-range']);
 	});
 
 	it('assigns a central answer without changing the persistent option ID', () => {
