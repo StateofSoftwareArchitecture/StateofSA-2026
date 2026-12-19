@@ -14,10 +14,36 @@ import {
 	reconcileCentralAnswerUsage,
 	updateQuestion,
 	validateImportedPipedPrompts,
-	validateQuestion
+	validateQuestion,
+	collectQuestionValidationIssues
 } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
 describe('advanced question administration', () => {
+	it('collects readable structured issues for active questions', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'root', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'yes', label: 'Yes' }] },
+			{
+				id: 'branch',
+				category: 'Routing',
+				type: 'shortText',
+				prompt: 'Follow-up question',
+				showWhen: { mode: 'all', conditions: [{ questionId: 'later', optionId: 'yes', operator: 'selected' }] }
+			},
+			{ id: 'later', category: 'Context', type: 'single', prompt: 'Later question', options: [{ id: 'yes', label: 'Yes' }] },
+			{ id: 'retired', category: 'Old', type: 'shortText', prompt: '', status: 'retired' } as SurveyQuestion
+		];
+
+		expect(collectQuestionValidationIssues(questions)).toEqual([
+			{
+				questionId: 'branch',
+				questionPrompt: 'Follow-up question',
+				questionCategory: 'Routing',
+				code: 'branch-forward-reference',
+				message: 'This conditional question refers to a later question. Move the controlling question earlier in the survey.'
+			}
+		]);
+	});
+
 	it('validates rule references against the ordered question list', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'root', category: 'Context', type: 'single', prompt: 'Root', options: [{ id: 'yes', label: 'Yes' }] },
