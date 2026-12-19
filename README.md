@@ -94,6 +94,9 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 
 - [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
 - [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Production environment](docs/PRODUCTION_ENVIRONMENT.md) — production variables, secrets, and deployment checklist
+- [Production runbook](docs/PRODUCTION_RUNBOOK.md) — container contract, smoke checks, rollback, and operational behavior
+- [Sentry troubleshooting](docs/SENTRY_TROUBLESHOOTING.md) — diagnose missing events and dashboard configuration
 - [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
 
 ## Routes
