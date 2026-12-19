@@ -160,6 +160,64 @@ export function createSampleQuestions(actionId: string, firstPage: number): Surv
 	];
 }
 
+export type QuestionValidationIssue = {
+	questionId: string;
+	questionPrompt: string;
+	questionCategory: string;
+	code: string;
+	message: string;
+};
+
+const validationMessages: Record<string, string> = {
+	category: 'Add a category so this question can be found and managed.',
+	prompt: 'Add question text before publishing.',
+	options: 'Add at least one response option.',
+	'scale-range': 'The minimum must be lower than the maximum.',
+	'numeric-range': 'The minimum cannot be greater than the maximum.',
+	'multi-max': 'The maximum selections must be a positive whole number.',
+	'max-length': 'The character limit must be a positive number.',
+	'duplicate-option-id': 'Each response option needs a unique ID.',
+	'empty-option': 'Every response option needs a label.',
+	'multiple-detail-options': 'Only one response option can collect extra detail.',
+	'branch-block': 'Add at least one condition to this conditional rule.',
+	'branch-condition': 'Complete every condition in this conditional rule.',
+	'branch-count': 'Use a non-negative whole number for the selected-count condition.',
+	'branch-option': 'Choose an option for this conditional rule.',
+	'branch-forward-reference': 'This conditional question refers to a later question. Move the controlling question earlier in the survey.',
+	'branch-order': 'Move the controlling question earlier in the survey.',
+	'branch-retired-question': 'Choose an active question as the controlling question.',
+	'branch-self-reference': 'A question cannot use itself as its controlling question.',
+	'branch-unknown-question': 'Choose an existing question as the controlling question.',
+	'pipe-forward-reference': 'This prompt references a later question. Move the referenced question earlier in the survey.',
+	'pipe-self-reference': 'A prompt cannot reference itself.',
+	'pipe-unknown-question': 'This prompt references a question that does not exist.'
+};
+
+export function getQuestionValidationMessage(code: string): string {
+	return validationMessages[code] ?? 'Review this question configuration before publishing.';
+}
+
+export function collectQuestionValidationIssues(questions: Array<SurveyQuestion & { status?: string }>): QuestionValidationIssue[] {
+	const seen = new Set<string>();
+	const issues: QuestionValidationIssue[] = [];
+	for (const question of questions) {
+		if (question.status === 'retired') continue;
+		for (const code of validateQuestion(question, questions)) {
+			const key = `${question.id}:${code}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			issues.push({
+				questionId: question.id,
+				questionPrompt: question.prompt,
+				questionCategory: questionCategoryLabel(question.category),
+				code,
+				message: getQuestionValidationMessage(code)
+			});
+		}
+	}
+	return issues;
+}
+
 export function validateQuestion(question: SurveyQuestion, questions?: SurveyQuestion[]): string[] {
 	const errors = [
 		...validateBasicQuestion(question),
