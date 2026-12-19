@@ -372,6 +372,8 @@ export const adminUi = {
 	questionSaved: 'Save draft',
 	validationPassed: 'All active questions are valid.',
 	validationFailed: 'Resolve the flagged question configuration before publishing.',
+	validationIssueHint: 'Select an issue to open the affected question and correct its configuration.',
+	validationIssueAction: 'Open question',
 	centralAnswer: 'Answer text',
 	answerUsage: 'Used by',
 	answerState: 'State',
