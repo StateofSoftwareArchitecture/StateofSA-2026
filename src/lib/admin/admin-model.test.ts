@@ -371,6 +371,25 @@ describe('admin question model', () => {
 		expect(validateQuestion({ id: 'country', category: 'Context', type: 'dropdown', prompt: 'Country', options: [] })).toEqual(['options']);
 		expect(validateQuestion({ id: 'industry', category: 'Context', type: 'single', prompt: 'Industry', options: [{ id: 'a', label: 'Other', hasDetail: true }, { id: 'b', label: 'Another', hasDetail: true }] })).toEqual(['multiple-detail-options']);
 	});
+	it('validates imported multiselect maxima as positive integers without changing scale or numeric max semantics', () => {
+		const imported: SurveyQuestion = {
+			id: 'practices',
+			category: 'Practice',
+			type: 'multi',
+			prompt: 'Which practices?',
+			options: [{ id: 'reviews', label: 'Reviews' }, { id: 'testing', label: 'Testing' }]
+		};
+
+		expect(validateQuestion({ ...imported, max: 1 })).toEqual([]);
+		expect(validateQuestion({ ...imported, max: undefined })).toEqual([]);
+		expect(validateQuestion({ ...imported, max: 0 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: -1 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: 1.5 })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: Number.NaN })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, max: Number.POSITIVE_INFINITY })).toContain('multi-max');
+		expect(validateQuestion({ ...imported, type: 'scale', min: 5, max: 1 })).toEqual(['scale-range']);
+		expect(validateQuestion({ ...imported, type: 'numeric', min: 5, max: 1 })).toEqual(['numeric-range']);
+	});
 
 	it('assigns a central answer without changing the persistent option ID', () => {
 		const result = assignCentralAnswer(questions[0], 'hybrid', 'answer-hybrid', 'Hybrid operating model');

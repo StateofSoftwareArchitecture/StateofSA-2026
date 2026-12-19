@@ -72,7 +72,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 		expectedLaunchDate: string;
 		publishedQuestions: AdminQuestion[];
 	};
-	type ImportRow = { id?: string; category?: string; type?: string; prompt?: string; required?: string; options?: string };
+	type ImportRow = { id?: string; category?: string; type?: string; prompt?: string; required?: string; options?: string; max?: string };
 	class CategoryRequestError extends Error {
 		readonly status: number;
 
@@ -814,6 +814,8 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 				for (const [index, row] of parsed.data.entries()) {
 					const id = row.id?.trim() ?? '';
 					const type = row.type?.trim() as QuestionType;
+					const rawMax = row.max?.trim();
+					const max = type === 'multi' && rawMax ? Number(rawMax) : undefined;
 					if (!id) issues.push(`row ${index + 2}: missing id`);
 					if (existingIds.has(id) || staged.some((question) => question.id === id)) issues.push(`row ${index + 2}: duplicate id ${id}`);
 					if (!questionTypes.includes(type)) issues.push(`row ${index + 2}: ${t.unsupportedType} ${row.type ?? ''}`);
@@ -825,6 +827,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 						prompt: row.prompt?.trim() ?? '',
 						required: row.required?.trim().toLowerCase() === 'true',
 						options,
+						...(max === undefined ? {} : { max }),
 						page: lastPage,
 						status: 'draft'
 					};
@@ -1098,6 +1101,7 @@ import { normalizeShowWhen, type QuestionType, type ShowWhenCondition, type Show
 									{/each}
 								{/if}
 								{#if draft.type === 'scale' || draft.type === 'numeric'}<div class="editor-two-col"><div><label for="draft-min">{t.questionMin}</label><input id="draft-min" type="number" bind:value={draft.min} disabled={questionMutationLocked} /></div><div><label for="draft-max">{t.questionMax}</label><input id="draft-max" type="number" bind:value={draft.max} disabled={questionMutationLocked} /></div></div>{/if}
+								{#if draft.type === 'multi'}<label for="draft-max-selections">{t.questionMaxSelections}</label><input id="draft-max-selections" type="number" min="1" step="1" bind:value={draft.max} disabled={questionMutationLocked} />{/if}
 								{#if ['shortText', 'essay'].includes(draft.type)}<label for="draft-length">{t.questionMaxLength}</label><input id="draft-length" type="number" min="1" bind:value={draft.maxLength} disabled={questionMutationLocked} />{/if}
 								<div class="display-rule-heading"><label for="draft-rule-effect">{t.questionRule}</label>{#if draftDisplayRule}<button class="text-action" type="button" disabled={questionMutationLocked} onclick={clearDisplayRule}>{t.noRule}</button>{:else}<button class="text-action" type="button" disabled={questionMutationLocked} onclick={() => ensureDisplayRule()}>{t.addRule}</button>{/if}</div>
 								{#if draftDisplayRule}
