@@ -71,6 +71,22 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+it('shows a distinct closed-survey message without an expected launch date', () => {
+	render(SurveyPage, {
+		data: {
+			routeMode: 'waiting',
+			expectedLaunchDate: '',
+			surveyClosed: true,
+			questions: [],
+			isAuthenticated: false
+		}
+	} as never);
+
+	expect(screen.getByRole('heading', { name: 'Survey participation is closed.' })).toBeTruthy();
+	expect(screen.getByText('The survey is no longer accepting responses.')).toBeTruthy();
+	expect(screen.queryByText('Expected launch date')).toBeNull();
+});
+
 it('shows every question in a category on one page while keeping category progress grouped', async () => {
 	renderPreview();
 

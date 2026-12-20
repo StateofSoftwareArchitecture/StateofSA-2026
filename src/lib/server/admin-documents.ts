@@ -6,7 +6,8 @@ export const surveyStatuses = {
 	draft: 'draft',
 	published: 'published',
 	active: 'active',
-	forthcoming: 'forthcoming'
+	forthcoming: 'forthcoming',
+	closed: 'closed'
 } as const;
 export const publishedSurveyStatuses = [surveyStatuses.published, surveyStatuses.active] as const;
 export const forthcomingSurveyStatuses = [surveyStatuses.draft, surveyStatuses.forthcoming] as const;

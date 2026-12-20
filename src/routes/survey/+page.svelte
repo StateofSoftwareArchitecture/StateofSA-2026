@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { Check } from '@lucide/svelte';
 	import BusyIcon from '../../lib/components/BusyIcon.svelte';
 	import { surveyUi as t } from '../../lib/locales/en';
@@ -89,7 +90,7 @@
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
 		const sections: SurveySection[] = [];
-		const sectionByCategory = new Map<string, SurveySection>();
+		const sectionByCategory = new SvelteMap<string, SurveySection>();
 
 		for (const question of questions) {
 			const categoryKey = categoryFor(question);
@@ -472,9 +473,9 @@
 	{#if routeMode === 'waiting'}
 		<section class="waiting-screen" aria-labelledby="waiting-title">
 			<p class="eyebrow">{t.waitEyebrow}</p>
-			<h1 id="waiting-title">{t.waitTitle}</h1>
-			<p class="waiting-summary">{t.waitSummary}</p>
-			<div class="launch-date-block"><span>{t.expectedLaunchDateLabel}</span><strong><time datetime={expectedLaunchDate || undefined}>{formattedLaunchDate()}</time></strong></div>
+			<h1 id="waiting-title">{data.surveyClosed ? t.closedTitle : t.waitTitle}</h1>
+			<p class="waiting-summary">{data.surveyClosed ? t.closedSummary : t.waitSummary}</p>
+			{#if !data.surveyClosed}<div class="launch-date-block"><span>{t.expectedLaunchDateLabel}</span><strong><time datetime={expectedLaunchDate || undefined}>{formattedLaunchDate()}</time></strong></div>{/if}
 			<a class="button secondary" href="/">{t.returnToPublicSite}</a>
 		</section>
 	{:else}

@@ -31,6 +31,7 @@ type PageDataFixture = {
 		answers: never[];
 		locked: boolean;
 		surveyPublished: boolean;
+		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: Question[];
 	};
@@ -66,6 +67,7 @@ function pageData(input: { categories?: Category[]; questions?: Question[]; publ
 			answers: [],
 			locked: false,
 			surveyPublished: false,
+			surveyClosed: false,
 			expectedLaunchDate: '',
 			publishedQuestions: input.publishedQuestions ?? []
 		}
@@ -95,6 +97,24 @@ function callsFor(fetchMock: FetchMock, method: string) {
 		return method === 'GET' ? !requestMethod || requestMethod === 'GET' : requestMethod === method;
 	});
 }
+
+it('closes and reopens participation without changing the published configuration state', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ closed: true })));
+	vi.stubGlobal('fetch', fetchMock);
+	const data = publishedSurvey([], []);
+	renderAdmin(data);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Close participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[0][1]?.body))).toEqual({ closed: true });
+	expect(screen.getByText('Published · Closed')).toBeTruthy();
+
+	fetchMock.mockResolvedValue(response({ closed: false }));
+	await fireEvent.click(screen.getByRole('button', { name: 'Reopen participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(2));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[1][1]?.body))).toEqual({ closed: false });
+	expect(screen.getByText('Published')).toBeTruthy();
+});
 
 afterEach(() => {
 	vi.unstubAllGlobals();

@@ -2,6 +2,7 @@
 	import Papa from 'papaparse';
 	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import { untrack } from 'svelte';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import BusyIcon from '#lib/components/BusyIcon.svelte';
 	import { createBusyTracker } from '../../lib/admin/busy';
 	import { summarizePublication, type PublicationState, type QuestionPublication } from '../../lib/admin/publication-state';
@@ -87,6 +88,7 @@ import {
 		answers: CentralAnswer[];
 		locked: boolean;
 		surveyPublished: boolean;
+		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: AdminQuestion[];
 	};
@@ -288,6 +290,26 @@ import {
 		return publication.pending ? t.publishPending.replace('{count}', String(publication.pending)).replace('{noun}', pendingNoun(publication.pending)) : t.publishNothing;
 	}
 
+	async function setSurveyClosed(closed: boolean) {
+		const response = await fetch('/api/admin/survey/status', {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ closed })
+		});
+		if (!response.ok) {
+			let message: string = t.surveyStatusFailure;
+			try {
+				const body = await response.json() as { error?: unknown };
+				if (typeof body.error === 'string' && body.error.trim()) message = body.error;
+			} catch {
+				// Preserve the generic status message when the response is not JSON.
+			}
+			throw new Error(message);
+		}
+		adminState.surveyClosed = closed;
+		feedback = closed ? t.surveyClosed : t.surveyReopened;
+	}
+
 	function categoryWithCount(category: AdminCategory, fallbackCount = 0): AdminCategory {
 		const questionCount = typeof category.questionCount === 'number' && Number.isFinite(category.questionCount) ? category.questionCount : fallbackCount;
 		return { ...category, questionCount };
@@ -405,14 +427,14 @@ import {
 			// Preserve locally created categories when cleanup recovery cannot refresh.
 		}
 		if (!cleanupSucceeded || !refreshSucceeded) {
-			const existing = new Map(categories.map((category) => [category.id, category]));
+			const existing = new SvelteMap(categories.map((category) => [category.id, category]));
 			for (const category of unique) existing.set(category.id, category);
 			categories = [...existing.values()];
 		}
 	}
 
 	async function assignManagedCategories(questions: AdminQuestion[], createdCategories: AdminCategory[] = []): Promise<AdminQuestion[]> {
-		const managed = new Map<string, AdminCategory>();
+		const managed = new SvelteMap<string, AdminCategory>();
 		const assigned: AdminQuestion[] = [];
 		for (const question of questions) {
 			const name = question.category.trim() || 'Uncategorized';
@@ -984,9 +1006,9 @@ import {
 				if (adminState.locked || categoryMutationPending) throw mutationLockError();
 				const parsed = Papa.parse<ImportRow>(csvText, { header: true, skipEmptyLines: 'greedy', transformHeader: (header) => header.trim().toLowerCase() });
 				const issues: string[] = parsed.errors.map((error) => `row ${(error.row ?? 0) + 1}: ${error.message}`);
-					const existingById = new Map(adminState.questions.map((question) => [question.id, question]));
+					const existingById = new SvelteMap(adminState.questions.map((question) => [question.id, question]));
 				const staged: AdminQuestion[] = [];
-					const seenIds = new Set<string>();
+					const seenIds = new SvelteSet<string>();
 				const lastPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
 				for (const [index, row] of parsed.data.entries()) {
 					const id = row.id?.trim() ?? '';
@@ -1223,13 +1245,13 @@ import {
 					<article class="metric-panel"><span class="metric-icon"><LockKeyholeOpen size={18} aria-hidden="true" /></span><p>{t.answerLock}</p><strong class="metric-word">{adminState.locked ? t.locked : t.unlocked}</strong><small>{t.collectionState}</small></article>
 				</section>
 				<section class="panel survey-publication-panel" aria-labelledby="survey-publication-title">
-					<div class="panel-heading"><div><p class="eyebrow">{t.surveyLifecycle}</p><h2 id="survey-publication-title">{t.surveyPublicationTitle}</h2></div>					<span class={['status-pill', { warning: !adminState.surveyPublished || publication.pending > 0 }]}><i></i>{adminState.surveyPublished ? (publication.pending ? `${t.surveyPublished} · ${publication.pending} ${t.publicationNoun.toLowerCase()}` : t.surveyPublished) : t.surveyUnpublished}</span></div>
+					<div class="panel-heading"><div><p class="eyebrow">{t.surveyLifecycle}</p><h2 id="survey-publication-title">{t.surveyPublicationTitle}</h2></div>					<span class={['status-pill', { warning: !adminState.surveyPublished || adminState.surveyClosed || publication.pending > 0 }]}><i></i>{adminState.surveyPublished ? (adminState.surveyClosed ? `${t.surveyPublished} · ${t.surveyClosed}` : publication.pending ? `${t.surveyPublished} · ${publication.pending} ${t.publicationNoun.toLowerCase()}` : t.surveyPublished) : t.surveyUnpublished}</span></div>
 					<p>{t.surveyPublicationDescription}</p>
 										{@render publicationBanner()}
 					<div class="survey-publication-controls">
 						<label for="expected-launch-date">{t.expectedLaunchDate}</label>
 						<input id="expected-launch-date" type="date" bind:value={adminState.expectedLaunchDate} disabled={questionMutationLocked || busy.isBusy('launch-date')} aria-busy={busy.isBusy('launch-date')} onchange={() => withBusy('launch-date', saveLaunchDate)} />
-												<div class="survey-publication-actions"><button class="action-button secondary-action" type="button" disabled={questionMutationLocked || busy.isBusy('preview')} aria-busy={busy.isBusy('preview')} onclick={() => withBusy('preview', previewSurvey)}><BusyIcon busy={busy.isBusy('preview')} icon={Eye} />{busy.isBusy('preview') ? t.working : t.previewSurvey}</button><button class="action-button primary-action" type="button" disabled={questionMutationLocked || busy.isBusy('publish-survey') || (adminState.surveyPublished && publication.pending === 0)} aria-busy={busy.isBusy('publish-survey')} onclick={() => withBusy('publish-survey', publishSurvey)}><BusyIcon busy={busy.isBusy('publish-survey')} icon={ShieldCheck} />{busy.isBusy('publish-survey') ? t.publishing : publishButtonLabel()}</button></div>
+												<div class="survey-publication-actions"><button class="action-button secondary-action" type="button" disabled={questionMutationLocked || busy.isBusy('preview')} aria-busy={busy.isBusy('preview')} onclick={() => withBusy('preview', previewSurvey)}><BusyIcon busy={busy.isBusy('preview')} icon={Eye} />{busy.isBusy('preview') ? t.working : t.previewSurvey}</button><button class="action-button primary-action" type="button" disabled={questionMutationLocked || busy.isBusy('publish-survey') || (adminState.surveyPublished && publication.pending === 0)} aria-busy={busy.isBusy('publish-survey')} onclick={() => withBusy('publish-survey', publishSurvey)}><BusyIcon busy={busy.isBusy('publish-survey')} icon={ShieldCheck} />{busy.isBusy('publish-survey') ? t.publishing : publishButtonLabel()}</button>{#if adminState.surveyPublished}<button class="action-button secondary-action" type="button" disabled={busy.isBusy('survey-status')} aria-busy={busy.isBusy('survey-status')} onclick={() => withBusy('survey-status', () => setSurveyClosed(!adminState.surveyClosed))}><BusyIcon busy={busy.isBusy('survey-status')} icon={adminState.surveyClosed ? LockKeyholeOpen : LockKeyhole} />{busy.isBusy('survey-status') ? t.working : adminState.surveyClosed ? t.reopenSurvey : t.closeSurvey}</button>{/if}</div>
 					</div>
 				</section>
 				<div class="overview-columns">
@@ -1409,7 +1431,7 @@ import {
 <style>
 	.admin-workspace { min-height:82vh; display:grid; grid-template-columns:244px minmax(0,1fr); background:#0b0c10; color:#c5c6c7; }
 	.admin-sidebar { display:flex; flex-direction:column; padding:24px 16px 18px; border-right:1px solid rgba(197,198,199,.15); background:#11171d; }
-	.admin-brand { display:flex; align-items:center; gap:10px; padding:8px 10px 24px; color:#c5c6c7; font-size:9px; line-height:1.3; letter-spacing:.1em; }.admin-brand strong { color:#fff; font-size:10px; }
+	.admin-brand { display:flex; align-items:center; gap:10px; padding:8px 10px 24px; color:#c5c6c7; font-size:9px; line-height:1.3; letter-spacing:.1em; }
 	.admin-brand :global(.brand-logo) { height:24px; width:auto; object-fit:contain; flex-shrink:0; }
 	.sidebar-label { margin:18px 10px 8px; color:#78858b; font-size:9px; text-transform:uppercase; letter-spacing:.16em; font-weight:800; }.admin-nav { display:grid; gap:4px; }.admin-nav button, .admin-nav a { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:1px solid transparent; background:none; color:#aeb7ba; text-align:left; font-size:12px; cursor:pointer; text-decoration:none; }.admin-nav button:hover, .admin-nav a:hover { color:#fff; background:rgba(197,198,199,.05); }.admin-nav button.active { background:rgba(102,252,241,.08); color:#66fcf1; border-color:rgba(102,252,241,.17); }
 	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.return-link { display:flex; align-items:center; gap:8px; width:100%; padding:10px 6px; border:0; background:none; color:#9ea9ad; font-size:10px; cursor:pointer; }.return-link:hover { color:#66fcf1; }
