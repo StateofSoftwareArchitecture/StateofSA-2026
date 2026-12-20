@@ -2,12 +2,13 @@ import type { RequestHandler } from './$types';
 import type { Db } from 'mongodb';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
-import { assignPagesByCategory } from '../../../../lib/admin/admin-model';
+import { assignPagesByCategory, moveQuestionToRetiredCategory, restoreQuestionCategory } from '../../../../lib/admin/admin-model';
 import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
 import { SurveyLaunchNotificationAdapter } from '../../../../lib/email/adapters/survey-launch-notification-adapter';
 import type { SurveyLaunchNotificationPort } from '../../../../lib/email/ports/survey-launch-notification-port';
 import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
 import { acquireCategoryWriters, canonicalizeCategoryReferences, listCategories, releaseCategoryWriters } from '../../../../lib/server/categories';
+import type { SurveyQuestion } from '../../../../lib/survey/model';
 
 export function createPutHandler(
 	resolveLaunchNotifications: (database: Db) => SurveyLaunchNotificationPort = (database) => new SurveyLaunchNotificationAdapter(database)
@@ -16,6 +17,8 @@ export function createPutHandler(
 	const state = await request.json();
 	const database = await getDatabase();
 	const existingSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId });
+	const categories = await listCategories(database, defaultSurveyId);
+	const retiredCategory = categories.find((category) => category.system && category.name.toLowerCase() === 'retired');
 
 	const questions = state.questions as Array<Record<string, unknown>>;
 	const incomingPublishedQuestions = Array.isArray(state.publishedQuestions)
@@ -29,9 +32,19 @@ export function createPutHandler(
 			{ status: 409 }
 		);
 	}
+	const reservedCategoryQuestions = canonicalQuestions.map((question) => {
+		const typedQuestion = question as unknown as SurveyQuestion;
+		if (question.status === 'retired' && retiredCategory) {
+			return { ...moveQuestionToRetiredCategory(typedQuestion, categories), status: 'retired' };
+		}
+		if (retiredCategory && question.categoryId === retiredCategory.id) {
+			return { ...restoreQuestionCategory(typedQuestion, categories), status: question.status };
+		}
+		return question;
+	});
 	const categoryWriters = await acquireCategoryWriters(
 		database,
-		[...canonicalQuestions, ...canonicalPublishedQuestions],
+		[...reservedCategoryQuestions, ...canonicalPublishedQuestions],
 		defaultSurveyId
 	);
 	if (!categoryWriters) {
@@ -42,14 +55,17 @@ export function createPutHandler(
 	}
 	try {
 		// Assign page numbers from category display order so the survey groups questions into sections by category.
-		const categories = await listCategories(database, defaultSurveyId);
 		type QuestionLike = import('../../../../lib/survey/model').SurveyQuestion;
-		const pagedQuestions = assignPagesByCategory(canonicalQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
+		const pagedQuestions = assignPagesByCategory(reservedCategoryQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
 		const pagedPublishedQuestions = assignPagesByCategory(canonicalPublishedQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
 
 		for (const [index, question] of pagedQuestions.entries()) {
 		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
-		const unset = Object.fromEntries(['showWhen', 'skipWhen'].filter((field) => !(field in document)).map((field) => [field, '']));
+		const unset = Object.fromEntries(
+			['showWhen', 'skipWhen', 'retiredFromCategoryId', 'retiredFromCategory']
+				.filter((field) => !(field in document))
+				.map((field) => [field, ''])
+		);
 		// The filter must match the unique index (surveyId, id) so MongoDB retries instead of failing when two saves insert the same question at once.
 		await database.collection('questions').updateOne(
 			{surveyId: defaultSurveyId, id: question.id},

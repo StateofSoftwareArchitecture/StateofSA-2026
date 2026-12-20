@@ -49,6 +49,10 @@ function comparable(question: ComparableQuestion, field: (typeof participantFaci
 	}
 }
 
+function categoryKey(question: ComparableQuestion): string {
+	return normalizeQuestionCategory(question.category).toLowerCase();
+}
+
 function changedFields(live: ComparableQuestion, published: ComparableQuestion): string[] {
 	return participantFacingFields.filter((field) => JSON.stringify(comparable(live, field)) !== JSON.stringify(comparable(published, field)));
 }
@@ -62,11 +66,23 @@ export function summarizePublication(
 	const counts: Record<PublicationState, number> = { draft: 0, new: 0, live: 0, changed: 0, removing: 0, retired: 0 };
 	const snapshot = new Map(publishedQuestions.map((question) => [question.id, question]));
 
-	// Relative order among questions present in both versions, so adding or retiring a question is not reported as a move.
-	const common = questions.filter((question) => question.status !== 'retired' && snapshot.has(question.id)).map((question) => question.id);
-	const commonSet = new Set(common);
-	const snapshotOrder = publishedQuestions.map((question) => question.id).filter((id) => commonSet.has(id));
-	const moved = new Set(common.filter((id, index) => snapshotOrder[index] !== id));
+	// Compare order only within a category; automatic page assignment can regroup categories globally.
+	const commonByCategory = new Map<string, string[]>();
+	for (const question of questions) {
+		const published = snapshot.get(question.id);
+		if (question.status === 'retired' || !published || categoryKey(question) !== categoryKey(published)) continue;
+		const categoryQuestions = commonByCategory.get(categoryKey(question)) ?? [];
+		categoryQuestions.push(question.id);
+		commonByCategory.set(categoryKey(question), categoryQuestions);
+	}
+	const moved = new Set<string>();
+	for (const categoryQuestions of commonByCategory.values()) {
+		const commonIds = new Set(categoryQuestions);
+		const snapshotOrder = publishedQuestions.filter((question) => commonIds.has(question.id)).map((question) => question.id);
+		categoryQuestions.forEach((id, index) => {
+			if (snapshotOrder[index] !== id) moved.add(id);
+		});
+	}
 
 	for (const question of questions) {
 		const published = snapshot.get(question.id);

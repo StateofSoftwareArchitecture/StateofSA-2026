@@ -14,11 +14,13 @@ import {
 	getQuestionCategorySelection,
 	countQuestionsInCategory,
 	moveQuestion,
+	moveQuestionToRetiredCategory,
 	normalizeQuestionCategory,
 	questionCategoryLabel,
 	reconcileCentralAnswerUsage,
 	renameQuestionCategory,
 	renameQuestionCategoryFilter,
+	restoreQuestionCategory,
 	setQuestionCategory,
 	updateQuestion,
 	validateImportedPipedPrompts,
@@ -43,7 +45,8 @@ describe('questionsToExportRows', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'q1', category: 'Context', categoryId: 'context', type: 'single', prompt: 'What is your role?', required: true, options: [{ id: 'a', label: 'Architect' }, { id: 'b', label: 'Developer' }] },
 			{ id: 'q2', category: 'Practice', categoryId: 'practice', type: 'multi', prompt: 'Which tools?', required: false, options: [{ id: 'c', label: 'UML' }], max: 3 },
-			{ id: 'q3', category: 'Context', categoryId: 'context', type: 'essay', prompt: 'Describe your work', required: false }
+			{ id: 'q3', category: 'Context', categoryId: 'context', type: 'essay', prompt: 'Describe your work', required: false },
+			{ id: 'q4', category: 'Context', categoryId: 'context', type: 'familiarity', prompt: 'Familiarity', options: [{ id: 'legacy', label: 'Legacy option' }] }
 		];
 
 		const rows = questionsToExportRows(questions, categories);
@@ -51,7 +54,8 @@ describe('questionsToExportRows', () => {
 		expect(rows).toEqual([
 			{ id: 'q1', category: 'Context', type: 'single', prompt: 'What is your role?', required: 'true', options: 'Architect|Developer', max: '' },
 			{ id: 'q2', category: 'Practice', type: 'multi', prompt: 'Which tools?', required: 'false', options: 'UML', max: '3' },
-			{ id: 'q3', category: 'Context', type: 'essay', prompt: 'Describe your work', required: 'false', options: '', max: '' }
+			{ id: 'q3', category: 'Context', type: 'essay', prompt: 'Describe your work', required: 'false', options: '', max: '' },
+			{ id: 'q4', category: 'Context', type: 'familiarity', prompt: 'Familiarity', required: 'false', options: '', max: '' }
 		]);
 	});
 
@@ -67,6 +71,41 @@ describe('questionsToExportRows', () => {
 });
 
 describe('advanced question administration', () => {
+	it('moves retired questions into the reserved category and restores their previous category when available', () => {
+		const categories = [
+			{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true },
+			{ id: 'practice', name: 'Practice', displayPosition: 1, system: false, skippable: true },
+			{ id: 'retired', name: 'Retired', displayPosition: 2, system: true }
+		];
+		const question: SurveyQuestion = {
+			id: 'q1',
+			category: 'Practice',
+			categoryId: 'practice',
+			type: 'shortText',
+			prompt: 'Question'
+		};
+
+		const retired = moveQuestionToRetiredCategory(question, categories);
+		expect(retired).toMatchObject({
+			categoryId: 'retired',
+			category: 'Retired',
+			skippable: false,
+			retiredFromCategoryId: 'practice',
+			retiredFromCategory: 'Practice'
+		});
+		expect(restoreQuestionCategory(retired, categories)).toMatchObject({
+			categoryId: 'practice',
+			category: 'Practice',
+			skippable: true,
+			retiredFromCategoryId: undefined,
+			retiredFromCategory: undefined
+		});
+		expect(restoreQuestionCategory(retired, categories.filter((category) => category.id !== 'practice'))).toMatchObject({
+			categoryId: 'uncategorized',
+			category: 'Uncategorized'
+		});
+	});
+
 	it('collects readable structured issues for active questions', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'root', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'yes', label: 'Yes' }] },
@@ -148,6 +187,25 @@ describe('advanced question administration', () => {
 
 		expect(validateQuestion(self, [self])).toContain('branch-self-reference');
 		expect(validateQuestion(missingOption, [root, missingOption])).toContain('branch-option');
+	});
+
+	it('allows display rules to use built-in familiarity choices without configured options', () => {
+		const root: SurveyQuestion = { id: 'familiarity', category: 'Context', type: 'familiarity', prompt: 'Familiarity' };
+		const branch: SurveyQuestion = {
+			id: 'branch',
+			category: 'Context',
+			type: 'shortText',
+			prompt: 'Branch',
+			showWhen: { mode: 'all', conditions: [{ questionId: root.id, optionId: 'never-heard', operator: 'selected' }] }
+		};
+		const invalidBranch = {
+			...branch,
+			showWhen: { mode: 'all' as const, conditions: [{ questionId: root.id, optionId: 'custom-option', operator: 'selected' as const }] }
+		};
+
+		expect(getDisplayRuleRoots([root, branch], branch.id)).toEqual([root]);
+		expect(validateQuestion(branch, [root, branch])).not.toContain('branch-option');
+		expect(validateQuestion(invalidBranch, [root, invalidBranch])).toContain('branch-option');
 	});
 
 	it('rejects rules controlled by retired questions', () => {
@@ -506,6 +564,8 @@ describe('admin question model', () => {
 		expect(validateQuestion({ id: 'bad', category: 'Practice', type: 'single', prompt: ' ', required: true, options: [] })).toEqual(['prompt', 'options']);
 		expect(validateQuestion({ id: 'scale', category: 'Practice', type: 'scale', prompt: 'Confidence', min: 5, max: 1 })).toEqual(['scale-range']);
 		expect(validateQuestion({ id: 'country', category: 'Context', type: 'dropdown', prompt: 'Country', options: [] })).toEqual(['options']);
+		expect(validateQuestion({ id: 'familiarity', category: 'Context', type: 'familiarity', prompt: 'Familiarity' })).toEqual([]);
+		expect(validateQuestion({ id: 'legacy-familiarity', category: 'Context', type: 'familiarity', prompt: 'Familiarity', options: [{ id: 'duplicate', label: '' }, { id: 'duplicate', label: '' }] })).toEqual([]);
 		expect(validateQuestion({ id: 'industry', category: 'Context', type: 'single', prompt: 'Industry', options: [{ id: 'a', label: 'Other', hasDetail: true }, { id: 'b', label: 'Another', hasDetail: true }] })).toEqual(['multiple-detail-options']);
 	});
 	it('validates imported multiselect maxima as positive integers without changing scale or numeric max semantics', () => {

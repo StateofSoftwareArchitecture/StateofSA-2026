@@ -18,7 +18,7 @@ Publishing makes a validated survey version available for participation during i
 
 ## Survey Capabilities
 
-The questionnaire supports directions, scale, single-select, multiselect, essay, short-text, numeric, and familiarity questions. Administrators can configure required questions, validation, ordering, branching, display and skip rules, response randomization, and reusable answer options. Participants can review their responses before submitting, and skipped items retain a distinct response status.
+The questionnaire supports directions, scale, single-select, multiselect, essay, short-text, numeric, and familiarity questions. Familiarity questions use built-in response choices; other option-based questions can be configured by administrators along with required status, validation, ordering, branching, display and skip rules, response randomization, and reusable answer options. Participants can review their responses before submitting, and skipped items retain a distinct response status.
 
 The platform uses OAuth2-compatible social sign-in, MongoDB-backed accounts and survey configuration, participant roles, administrator authorization, response recovery, privacy-preserving result aggregation, and authorized data exports. Public findings are approved content and are not live views of private submissions.
 
