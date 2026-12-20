@@ -27,7 +27,7 @@ function toQuestion(document: Record<string, unknown>, categories: ReadonlyMap<s
 		prompt: typeof document.prompt === 'object' ? String((document.prompt as Record<string, unknown>).EN ?? '') : String(document.prompt ?? ''),
 		description: typeof document.description === 'object' ? String((document.description as Record<string, unknown>).EN ?? '') : document.description as string | undefined,
 		required: Boolean(document.required),
-		options: normalizeSurveyOptions(document.options),
+		options: document.type === 'familiarity' ? undefined : normalizeSurveyOptions(document.options),
 		min: document.min as number | undefined,
 		max: document.max as number | undefined,
 		minLabel: document.minLabel as string | undefined,

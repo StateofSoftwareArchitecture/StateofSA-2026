@@ -16,11 +16,12 @@ type Question = {
 	id: string;
 	category: string;
 	categoryId?: string;
-	type: 'shortText';
+	type: 'shortText' | 'single' | 'familiarity';
 	prompt: string;
 	required: boolean;
 	page: number;
 	status: 'draft' | 'published' | 'retired';
+	options?: { id: string; label: string }[];
 	retiredFromCategoryId?: string;
 	retiredFromCategory?: string;
 };
@@ -121,6 +122,31 @@ it('closes and reopens participation without changing the published configuratio
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+it('hides configurable options and removes legacy options when changing a question to familiarity', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response()));
+	vi.stubGlobal('fetch', fetchMock);
+	const configuredQuestion = {
+		...question('familiarity', 'Practice', 'practice'),
+		type: 'single' as const,
+		options: [{ id: 'legacy', label: 'Legacy option' }]
+	};
+	renderAdmin(pageData({
+		categories: [uncategorized, category('practice', 'Practice', 1)],
+		questions: [configuredQuestion]
+	}));
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+	await fireEvent.click(screen.getAllByRole('button', { name: /familiarity prompt/ })[0]);
+	await fireEvent.change(screen.getByLabelText('Question type'), { target: { value: 'familiarity' } });
+
+	expect(screen.queryByRole('button', { name: 'Add option' })).toBeNull();
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+	const savedState = JSON.parse(String(callsFor(fetchMock, 'PUT')[0]![1]?.body)) as { questions: Question[] };
+	expect(savedState.questions[0]).not.toHaveProperty('options');
 });
 
 	it('waits for the final question save before deleting its former category', async () => {

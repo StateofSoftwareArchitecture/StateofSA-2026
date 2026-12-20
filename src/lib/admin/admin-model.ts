@@ -1,4 +1,4 @@
-import { normalizeShowWhen, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../survey/model';
+import { familiarityChoices, normalizeShowWhen, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../survey/model';
 import {
 	isProtectedCategory,
 	isRetiredCategory,
@@ -407,15 +407,16 @@ function validateBasicQuestion(question: SurveyQuestion): string[] {
 	if (question.type === 'numeric' && (question.min ?? 0) > (question.max ?? Number.MAX_SAFE_INTEGER)) errors.push('numeric-range');
 	if (question.type === 'multi' && question.max !== undefined && (!Number.isInteger(question.max) || question.max < 1)) errors.push('multi-max');
 	if (question.maxLength !== undefined && question.maxLength < 1) errors.push('max-length');
-	const optionIds = question.options?.map((option) => option.id) ?? [];
+	const options = question.type === 'familiarity' ? [] : question.options ?? [];
+	const optionIds = options.map((option) => option.id);
 	if (new Set(optionIds).size !== optionIds.length) errors.push('duplicate-option-id');
-	if (question.options?.some((option) => !option.label.trim())) errors.push('empty-option');
-	if ((question.options?.filter((option) => option.hasDetail).length ?? 0) > 1) errors.push('multiple-detail-options');
+	if (options.some((option) => !option.label.trim())) errors.push('empty-option');
+	if (options.filter((option) => option.hasDetail).length > 1) errors.push('multiple-detail-options');
 	return errors;
 }
 
 function requiresOptions(question: SurveyQuestion): boolean {
-	return ['single', 'multi', 'familiarity', 'dropdown'].includes(question.type);
+	return ['single', 'multi', 'dropdown'].includes(question.type);
 }
 
 function validatePipedPrompt(question: SurveyQuestion, questions: SurveyQuestion[]): string[] {
@@ -455,7 +456,9 @@ function validateConditionShape(condition: ShowWhenCondition): string[] {
 
 export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string }>(questions: T[], draftId: string | undefined): T[] {
 	const draftIndex = questions.findIndex((question) => question.id === draftId);
-	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
+	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) =>
+		question.status !== 'retired' && (question.type === 'familiarity' || question.options?.length)
+	);
 }
 
 export interface QuestionCsvRow {
@@ -480,7 +483,7 @@ export function questionsToExportRows(
 		type: question.type,
 		prompt: question.prompt,
 		required: question.required ? 'true' : 'false',
-		options: (question.options ?? []).map((option) => option.label).join('|'),
+		options: question.type === 'familiarity' ? '' : (question.options ?? []).map((option) => option.label).join('|'),
 		max: question.type === 'multi' && question.max ? String(question.max) : ''
 	}));
 }
@@ -608,7 +611,12 @@ function validateBranchCondition(
 
 	const errors: string[] = [];
 	if ((indexById.get(controlling.id) ?? Number.MAX_SAFE_INTEGER) >= questionIndex) errors.push('branch-forward-reference');
-	if (isOptionOperator(condition.operator) && !controlling.options?.some((option) => option.id === condition.optionId)) errors.push('branch-option');
+	if (isOptionOperator(condition.operator)) {
+		const optionExists = controlling.type === 'familiarity'
+			? familiarityChoices.some((option) => option.id === condition.optionId)
+			: controlling.options?.some((option) => option.id === condition.optionId);
+		if (!optionExists) errors.push('branch-option');
+	}
 	if (isCountOperator(condition.operator) && controlling.type !== 'multi') errors.push('branch-count');
 	return errors;
 }

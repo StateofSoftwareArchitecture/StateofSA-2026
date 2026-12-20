@@ -79,6 +79,13 @@ export const surveyUi = {
 	numericPlaceholder: 'Enter a number',
 	scaleHint: 'Select a value from {min} to {max}.',
 	familiarityHint: 'Choose one main response. A follow-up is optional.',
+	familiarityNeverHeard: 'Never heard of it',
+	familiarityHeard: 'Heard of it',
+	familiarityUsed: 'Used it',
+	familiarityNotInterested: 'Not interested',
+	familiarityInterested: 'Interested',
+	familiarityPositive: 'Positive experience',
+	familiarityNegative: 'Negative experience',
 	leftScaleLabel: 'Not at all',
 	rightScaleLabel: 'A great deal',
 	progressLabel: 'Survey completion',
@@ -205,11 +212,6 @@ export const surveyQuestions: SurveyQuestion[] = [
 		prompt: 'How familiar are you with architecture decision records (ADRs)?',
 		description: 'A decision record captures the context and reasoning behind a consequential technical choice.',
 		required: true,
-		options: [
-			{ id: 'never-heard', label: 'Never Heard of It', subOptions: [{ id: 'interested', label: 'Interested' }, { id: 'not-interested', label: 'Not Interested' }] },
-			{ id: 'heard', label: 'Heard of It', subOptions: [{ id: 'interested', label: 'Interested' }, { id: 'not-interested', label: 'Not Interested' }] },
-			{ id: 'used', label: 'Used It', subOptions: [{ id: 'positive', label: 'Positive Experience' }, { id: 'negative', label: 'Negative Experience' }] }
-		],
 		page: 2
 	},
 	{

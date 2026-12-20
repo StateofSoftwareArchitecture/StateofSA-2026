@@ -33,7 +33,7 @@
 		UsersRound,
 		X
 	} from '@lucide/svelte';
-	import { adminUi as t } from '../../lib/locales/en';
+	import { adminUi as t, surveyUi as surveyT } from '../../lib/locales/en';
 	import { adminPublish, adminSave } from '../../lib/analytics';
 	import {
 		assignCentralAnswer,
@@ -68,6 +68,7 @@
 import { createSaveQueue } from '../../lib/admin/save-queue';
 import { saveDraftBeforePreview } from '../../lib/admin/preview';
 import {
+	getFamiliarityOptions,
 	normalizeShowWhen,
 	type FlatShowWhenRule,
 	type GroupedShowWhenRule,
@@ -114,6 +115,15 @@ import {
 	const initialAdminData = untrack(() => data);
 
 	const questionTypes: QuestionType[] = ['directions', 'scale', 'multi', 'single', 'essay', 'shortText', 'numeric', 'familiarity', 'dropdown', 'currency'];
+	const familiarityRuleOptions = getFamiliarityOptions({
+		neverHeard: surveyT.familiarityNeverHeard,
+		heard: surveyT.familiarityHeard,
+		used: surveyT.familiarityUsed,
+		notInterested: surveyT.familiarityNotInterested,
+		interested: surveyT.familiarityInterested,
+		positive: surveyT.familiarityPositive,
+		negative: surveyT.familiarityNegative
+	});
 	const navItems: { id: View; label: string }[] = [
 		{ id: 'overview', label: t.navOverview },
 		{ id: 'users', label: t.navUsers },
@@ -762,7 +772,7 @@ import {
 
 	function changeDraftType(type: QuestionType) {
 		if (!draft || questionMutationBlocked()) return;
-		draft.type = type;
+		draft = { ...draft, type, ...(type === 'familiarity' ? { options: undefined } : {}) };
 	}
 
 	function addOption() {
@@ -803,9 +813,14 @@ import {
 		return getDisplayRuleRoots(adminState.questions, draft?.id);
 	}
 
+	function displayRuleOptions(question: AdminQuestion | undefined): SurveyOption[] {
+		if (question?.type === 'familiarity') return familiarityRuleOptions;
+		return question?.options ?? [];
+	}
+
 	function newDisplayCondition(): ShowWhenCondition {
 		const root = displayRuleRoots()[0];
-		return { questionId: root?.id ?? '', optionId: root?.options?.[0]?.id, operator: 'selected' };
+		return { questionId: root?.id ?? '', optionId: displayRuleOptions(root)[0]?.id, operator: 'selected' };
 	}
 
 	function ruleFor(effect: RuleEffect): SurveyQuestion['showWhen'] | undefined {
@@ -869,7 +884,7 @@ import {
 
 	function setDisplayConditionQuestion(blockIndex: number, conditionIndex: number, questionId: string) {
 		const root = displayRuleRoots().find((question) => question.id === questionId);
-		setDisplayCondition(blockIndex, conditionIndex, { questionId, optionId: root?.options?.[0]?.id, operator: 'selected', count: undefined });
+		setDisplayCondition(blockIndex, conditionIndex, { questionId, optionId: displayRuleOptions(root)[0]?.id, operator: 'selected', count: undefined });
 	}
 
 	function setDisplayConditionOperator(blockIndex: number, conditionIndex: number, operator: ShowWhenOperator) {
@@ -1074,7 +1089,7 @@ import {
 						const existing = existingById.get(id);
 						const existingOptions = existing?.options ?? [];
 						const rawLabels = (row.options ?? '').split('|').map((label) => label.trim()).filter(Boolean);
-						const options = rawLabels.map((label, optionIndex) => {
+						const options = type === 'familiarity' ? [] : rawLabels.map((label, optionIndex) => {
 							const match = existingOptions.find((option) => option.label === label);
 							return match ? { ...match } : { id: `import-${id}-${optionIndex + 1}`, label };
 						});
@@ -1085,7 +1100,7 @@ import {
 						type: questionTypes.includes(type) ? type : 'shortText',
 						prompt: row.prompt?.trim() ?? '',
 						required: row.required?.trim().toLowerCase() === 'true',
-						options,
+						...(type === 'familiarity' ? {} : { options }),
 						...(max === undefined ? {} : { max }),
 							page: existing?.page ?? lastPage,
 							status: existing?.status ?? 'draft'
@@ -1396,7 +1411,7 @@ import {
 								<div class="editor-two-col"><div><label for="draft-category">{t.questionCategory}</label>{#if draft.status === 'retired'}<div class="category-reserved-question"><strong>{questionCategoryName(draft, categories)}</strong><span class="category-reserved-badge">{t.categoryReserved}</span></div>{:else}<select id="draft-category" value={draft.categoryId ?? ''} disabled={questionMutationLocked} onchange={(event) => changeDraftCategory(event.currentTarget.value)}>{#each editableQuestionCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select>{/if}</div><div><label for="draft-type">{t.questionType}</label><select id="draft-type" value={draft.type} disabled={questionMutationLocked} onchange={(event) => changeDraftType(event.currentTarget.value as QuestionType)}>{#each questionTypes as type (type)}<option value={type}>{typeLabel(type)}</option>{/each}</select></div></div>
 								<label for="draft-description">{t.questionDescription}</label><textarea id="draft-description" rows="2" bind:value={draft.description} disabled={questionMutationLocked}></textarea>
 								<label class="check-setting"><input type="checkbox" bind:checked={draft.required} disabled={questionMutationLocked} /><span>{t.questionRequired}</span></label>
-								{#if ['single', 'multi', 'familiarity', 'dropdown'].includes(draft.type)}
+								{#if ['single', 'multi', 'dropdown'].includes(draft.type)}
 									<div class="editor-label-row"><span class="field-label">{t.questionOptions}</span><button class="text-action" type="button" disabled={questionMutationLocked} onclick={addOption}><Plus size={14} aria-hidden="true" />{t.addOption}</button></div>
 									<p class="editor-help">{t.questionOptionsHelp}</p>
 									{#each draft.options ?? [] as option, index (option.id)}
@@ -1408,7 +1423,7 @@ import {
 												<option value="__create__">{t.createCentralAnswer}</option>
 												{#each adminState.answers as centralAnswer (centralAnswer.id)}<option value={centralAnswer.id}>{centralAnswer.text}{centralAnswer.active ? '' : ` · ${t.answerRetired}`}</option>{/each}
 											</select>
-											<label class="detail-toggle" title={t.optionDetailHelp}><input type="checkbox" checked={Boolean(option.hasDetail)} disabled={questionMutationLocked || draft.type === 'familiarity'} onchange={(event) => updateOption(index, { hasDetail: event.currentTarget.checked })} /><span>{t.optionDetail}</span></label>
+											<label class="detail-toggle" title={t.optionDetailHelp}><input type="checkbox" checked={Boolean(option.hasDetail)} disabled={questionMutationLocked} onchange={(event) => updateOption(index, { hasDetail: event.currentTarget.checked })} /><span>{t.optionDetail}</span></label>
 											<code>{option.id}</code>
 											<button class="icon-button danger-action" type="button" title={t.removeOption} aria-label={`${t.removeOption}: ${option.label}`} disabled={questionMutationLocked} onclick={() => removeOption(index)}><X size={15} aria-hidden="true" /></button>
 										</div>
@@ -1432,7 +1447,7 @@ import {
 													<div class="display-rule-row">
 														<select aria-label={`${t.ruleQuestion} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.questionId} disabled={questionMutationLocked} onchange={(event) => setDisplayConditionQuestion(blockIndex, conditionIndex, event.currentTarget.value)}><option value="">{t.ruleQuestion}</option>{#each displayRuleRoots() as root (root.id)}<option value={root.id}>{root.prompt || root.id}</option>{/each}</select>
 														<select aria-label={`${t.ruleOperator} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.operator} disabled={questionMutationLocked} onchange={(event) => setDisplayConditionOperator(blockIndex, conditionIndex, event.currentTarget.value as ShowWhenOperator)}><option value="selected">{t.ruleSelected}</option><option value="not-selected">{t.ruleNotSelected}</option><option value="count-at-least">{t.ruleCountAtLeast}</option><option value="count-at-most">{t.ruleCountAtMost}</option><option value="count-equals">{t.ruleCountEquals}</option></select>
-														{#if condition.operator === 'selected' || condition.operator === 'not-selected'}<select aria-label={`${t.ruleOption} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.optionId ?? ''} disabled={questionMutationLocked} onchange={(event) => setDisplayCondition(blockIndex, conditionIndex, { optionId: event.currentTarget.value })}><option value="">{t.ruleOption}</option>{#each displayRuleRoots().find((root) => root.id === condition.questionId)?.options ?? [] as option (option.id)}<option value={option.id}>{option.label}</option>{/each}</select>{:else}<input aria-label={`${t.ruleCount} ${blockIndex + 1}.${conditionIndex + 1}`} type="number" min="0" value={condition.count ?? ''} disabled={questionMutationLocked} oninput={(event) => setDisplayCondition(blockIndex, conditionIndex, { count: Number(event.currentTarget.value) })} />{/if}
+														{#if condition.operator === 'selected' || condition.operator === 'not-selected'}<select aria-label={`${t.ruleOption} ${blockIndex + 1}.${conditionIndex + 1}`} value={condition.optionId ?? ''} disabled={questionMutationLocked} onchange={(event) => setDisplayCondition(blockIndex, conditionIndex, { optionId: event.currentTarget.value })}><option value="">{t.ruleOption}</option>{#each displayRuleOptions(displayRuleRoots().find((root) => root.id === condition.questionId)) as option (option.id)}<option value={option.id}>{option.label}</option>{/each}</select>{:else}<input aria-label={`${t.ruleCount} ${blockIndex + 1}.${conditionIndex + 1}`} type="number" min="0" value={condition.count ?? ''} disabled={questionMutationLocked} oninput={(event) => setDisplayCondition(blockIndex, conditionIndex, { count: Number(event.currentTarget.value) })} />{/if}
 														<button class="icon-button danger-action" type="button" title={t.removeRule} aria-label={`${t.removeRule} ${blockIndex + 1}.${conditionIndex + 1}`} disabled={questionMutationLocked || (draftDisplayRule.blocks.length === 1 && block.conditions.length === 1)} onclick={() => removeDisplayCondition(blockIndex, conditionIndex)}><X size={15} aria-hidden="true" /></button>
 													</div>
 												{/each}

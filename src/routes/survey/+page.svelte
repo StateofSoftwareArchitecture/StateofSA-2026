@@ -12,6 +12,7 @@
 		clearAnswer,
 		describeAnswer,
 		detailMaxLength,
+		getFamiliarityOptions,
 		getNumericValidationError,
 		getVisibleQuestions,
 		normalizeMultiSelection,
@@ -26,6 +27,15 @@
 	import { surveyCompletion, surveyStart } from '../../lib/analytics';
 
 	const participantLoginPath = '/login?redirectTo=/survey';
+	const familiarityOptions = getFamiliarityOptions({
+		neverHeard: t.familiarityNeverHeard,
+		heard: t.familiarityHeard,
+		used: t.familiarityUsed,
+		notInterested: t.familiarityNotInterested,
+		interested: t.familiarityInterested,
+		positive: t.familiarityPositive,
+		negative: t.familiarityNegative
+	});
 
 	let { data }: PageProps = $props();
 	const initialSurveyData = untrack(() => data);
@@ -587,7 +597,7 @@
 							{:else if question.type === 'familiarity'}
 								<p class="control-hint">{t.familiarityHint}</p>
 								<fieldset class="familiarity-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
-									{#each question.options ?? [] as option (option.id)}
+									{#each familiarityOptions as option (option.id)}
 										<div class="familiarity-option">
 											<label class="choice-row" for={`${question.id}-${option.id}`}><input id={`${question.id}-${option.id}`} type="radio" name={question.id} checked={answers[question.id]?.value === option.id} onchange={() => updateFamiliarity(question, option.id)} /><span class="custom-radio"></span><span>{option.label}</span></label>
 											{#if answers[question.id]?.value === option.id}
