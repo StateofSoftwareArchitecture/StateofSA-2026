@@ -390,6 +390,29 @@ export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string
 	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
 }
 
+// Assigns a page number to each question based on its category's display position.
+// Questions in the same category share the same page, so the survey UI groups them into one section.
+export function assignPagesByCategory<T extends SurveyQuestion>(
+	questions: readonly T[],
+	categories: readonly AdminCategory[]
+): T[] {
+	const orderedCategoryIds = [...categories]
+		.sort((a, b) => a.displayPosition - b.displayPosition || a.name.localeCompare(b.name))
+		.map((category) => category.id);
+	const categoryPageIndex = new Map(orderedCategoryIds.map((id, index) => [id, index]));
+	let nextPage = orderedCategoryIds.length;
+	return questions.map((question) => {
+		const resolved = getQuestionCategorySelection(question, categories);
+		const categoryId = resolved.categoryId;
+		let page = categoryId ? categoryPageIndex.get(categoryId) : undefined;
+		if (page === undefined) {
+			page = nextPage++;
+			if (categoryId) categoryPageIndex.set(categoryId, page);
+		}
+		return { ...question, page };
+	});
+}
+
 export function resolveQuestionCategoryId(category: string | undefined, categories: readonly AdminCategory[]): string {
 	const value = category?.trim() ?? '';
 	if (!value) return '';

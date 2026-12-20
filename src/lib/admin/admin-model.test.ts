@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	assignPagesByCategory,
 	assignCentralAnswer,
 	canDeleteCategory,
 	categoryHasReferences,
@@ -308,6 +309,37 @@ const questions: SurveyQuestion[] = [
 	{ id: 'follow-up', category: 'Practice', type: 'shortText', prompt: 'What is difficult?', required: true, showWhen: { questionId: 'ownership', optionId: 'hybrid' } },
 	{ id: 'confidence', category: 'Practice', type: 'scale', prompt: 'How confident?', min: 1, max: 5, required: true }
 ];
+
+describe('assignPagesByCategory', () => {
+	const categories = [
+		{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true },
+		{ id: 'context', name: 'Context', displayPosition: 1, system: false },
+		{ id: 'practice', name: 'Practice', displayPosition: 2, system: false }
+	];
+
+	it('assigns the same page to questions in the same category, ordered by category displayPosition', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'q1', category: 'Practice', categoryId: 'practice', type: 'shortText', prompt: 'A', page: 99 },
+			{ id: 'q2', category: 'Context', categoryId: 'context', type: 'shortText', prompt: 'B', page: 99 },
+			{ id: 'q3', category: 'Practice', categoryId: 'practice', type: 'shortText', prompt: 'C', page: 99 }
+		];
+
+		const result = assignPagesByCategory(questions, categories);
+
+		expect(result.map((question) => question.page)).toEqual([2, 1, 2]);
+		expect(questions[0].page).toBe(99);
+	});
+
+	it('gives uncategorized questions a stable fallback page', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'q1', category: 'Unknown', type: 'shortText', prompt: 'A' }
+		];
+
+		const result = assignPagesByCategory(questions, categories);
+
+		expect(result[0].page).toBe(0);
+	});
+});
 
 describe('admin category model', () => {
 	const categories = [
