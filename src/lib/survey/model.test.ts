@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAnswer, clearAnswer, describeAnswer, getVisibleQuestions, isPageComplete, normalizeMultiSelection, normalizeShowWhen, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
+import { applyAnswer, clearAnswer, describeAnswer, getNumericValidationError, getVisibleQuestions, isPageComplete, normalizeMultiSelection, normalizeShowWhen, resolvePrompt, validatePage, type AnswerMap, type SurveyQuestion } from './model';
 
 describe('display rules', () => {
 	const branchingQuestions: SurveyQuestion[] = [
@@ -356,6 +356,28 @@ describe('survey model', () => {
 			max: 10
 		};
 		expect(validatePage([numericQuestion], { amount: { status: 'answered', value: '12' } })).toEqual(['amount']);
+	});
+
+	it('reports numeric range failures while preserving inclusive boundaries', () => {
+		const numericQuestion: SurveyQuestion = {
+			id: 'amount',
+			category: 'Context',
+			type: 'numeric',
+			prompt: 'Amount',
+			required: true,
+			min: 10,
+			max: 100
+		};
+
+		expect(getNumericValidationError(numericQuestion, { status: 'answered', value: '5' })).toBe('below-minimum');
+		expect(getNumericValidationError(numericQuestion, { status: 'answered', value: '101' })).toBe('above-maximum');
+		expect(getNumericValidationError(numericQuestion, { status: 'answered', value: '10' })).toBeUndefined();
+		expect(getNumericValidationError(numericQuestion, { status: 'answered', value: '100' })).toBeUndefined();
+		expect(getNumericValidationError(numericQuestion, { status: 'answered', value: 'not-a-number' })).toBe('invalid');
+		expect(validatePage([numericQuestion], { amount: { status: 'answered', value: '5' } })).toEqual(['amount']);
+		expect(validatePage([numericQuestion], { amount: { status: 'answered', value: '101' } })).toEqual(['amount']);
+		expect(validatePage([numericQuestion], { amount: { status: 'answered', value: '10' } })).toEqual([]);
+		expect(validatePage([numericQuestion], { amount: { status: 'answered', value: '100' } })).toEqual([]);
 	});
 
 	it('accepts only a configured option for a dropdown question', () => {
