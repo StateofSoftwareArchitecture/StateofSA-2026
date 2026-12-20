@@ -53,6 +53,8 @@
 	let validationVisible = $state(false);
 	let selectionMessage = $state('');
 	let submissionError = $state(false);
+	let alreadySubmitted = $state(false);
+	let existingSubmissionId = $state('');
 	let submitting = $state(false);
 	let scrollProgress = $state(0);
 	let questionList = $state<HTMLElement | null>(null);
@@ -152,6 +154,8 @@
 		answers = {};
 		currentPage = 0;
 		submissionError = false;
+		alreadySubmitted = false;
+		existingSubmissionId = '';
 		stage = 'survey';
 		if (routeMode === 'participant') surveyStart();
 		window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -359,19 +363,23 @@
 			if (!data.isAuthenticated) return;
 			submitting = true;
 			submissionError = false;
-			let submitted = false;
+			alreadySubmitted = false;
+			existingSubmissionId = '';
+			let result: Awaited<ReturnType<typeof submitParticipantResponse>> = { status: 'failed' };
 			try {
-				submitted = await submitParticipantResponse(fetch, {
+				result = await submitParticipantResponse(fetch, {
 					participantRandomId: participantId,
 					responses: answers
 				});
 			} finally {
 				submitting = false;
 			}
-			if (!submitted) {
+			if (result.status === 'failed') {
 				submissionError = true;
 				return;
 			}
+			alreadySubmitted = result.status === 'already-submitted';
+			existingSubmissionId = result.status === 'already-submitted' ? result.submissionId ?? '' : '';
 		}
 		stage = 'complete';
 		surveyCompletion();
@@ -384,6 +392,8 @@
 		currentPage = 0;
 		stage = 'intro';
 		submissionError = false;
+		alreadySubmitted = false;
+		existingSubmissionId = '';
 		validationVisible = false;
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
@@ -672,9 +682,10 @@
 			<div class="completion-check" aria-hidden="true">✓</div>
 			<p class="eyebrow">{t.confirmationLabel}</p>
 			<h1 id="complete-title">{t.completeTitle}</h1>
-			<p>{t.completeSummary}</p>
-			<div class="completion-id"><span>{t.participantId}</span><strong>{participantId}</strong></div>
-			<div class="completion-id"><span>{t.responseStatus}</span><strong>{t.resultSaved}</strong></div>
+			<p>{alreadySubmitted ? t.submissionAlreadyRecorded : t.completeSummary}</p>
+			{#if !alreadySubmitted}<div class="completion-id"><span>{t.participantId}</span><strong>{participantId}</strong></div>{/if}
+			<div class="completion-id"><span>{t.responseStatus}</span><strong>{alreadySubmitted ? t.submissionAlreadyRecordedStatus : t.resultSaved}</strong></div>
+			{#if alreadySubmitted && existingSubmissionId}<a class="text-action" href={`/profile/results/${encodeURIComponent(existingSubmissionId)}`}>{t.viewSavedResponse}</a>{/if}
 			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetSurvey}>{t.startOver}</button></div>
 		</section>
 	{/if}

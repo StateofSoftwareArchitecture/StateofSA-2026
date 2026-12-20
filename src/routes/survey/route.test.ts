@@ -17,17 +17,21 @@ const publishedQuestion = {
 	status: 'published'
 };
 
-function request(responses: unknown = { q1: { status: 'answered', value: ['first'] } }) {
+function request(
+	responses: unknown = { q1: { status: 'answered', value: ['first'] } },
+	participantRandomId = 'participant-1'
+) {
 	return new Request('http://localhost/survey', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ participantRandomId: 'participant-1', responses })
+		body: JSON.stringify({ participantRandomId, responses })
 	});
 }
 
 function setupDatabase(
 	survey: Record<string, unknown> | null = { id: 'survey-1', status: 'published', publishedQuestions: [publishedQuestion] },
-	fallbackQuestions: Array<Record<string, unknown>> = [publishedQuestion]
+	fallbackQuestions: Array<Record<string, unknown>> = [publishedQuestion],
+	existingSubmission: Record<string, unknown> | null = null
 ) {
 	const surveyCollection = {
 		findOne: vi.fn(async (filter: Record<string, unknown>) => {
@@ -44,7 +48,7 @@ function setupDatabase(
 	questionsCollection.find.mockReturnValue(questionsCollection);
 	questionsCollection.sort.mockReturnValue(questionsCollection);
 	const submissionsCollection = {
-		findOne: vi.fn().mockResolvedValue(null),
+		findOne: vi.fn().mockResolvedValue(existingSubmission),
 		insertOne: vi.fn().mockResolvedValue(undefined)
 	};
 	const database = {
@@ -139,6 +143,42 @@ describe('POST /survey', () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ submitted: true });
 		expect(submissionsCollection.insertOne).toHaveBeenCalledOnce();
+	});
+
+	it('treats a retry from the same participant attempt as already submitted', async () => {
+		const { submissionsCollection } = setupDatabase(undefined, undefined, {
+			id: 'submission-1',
+			participantRandomId: 'participant-1'
+		});
+
+		const response = await POST({ request: request(), locals: participantLocals } as never);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			submitted: true,
+			alreadySubmitted: true,
+			submissionId: 'submission-1'
+		});
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
+	});
+
+	it('returns the saved response ID when this account submitted in another attempt', async () => {
+		const { submissionsCollection } = setupDatabase(undefined, undefined, {
+			id: 'submission-1',
+			participantRandomId: 'previous-attempt'
+		});
+
+		const response = await POST({
+			request: request(undefined, 'participant-2'),
+			locals: participantLocals
+		} as never);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual({
+			error: 'Submission already recorded',
+			submissionId: 'submission-1'
+		});
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
 	});
 
 	it('preserves authentication and unpublished-survey conflicts', async () => {

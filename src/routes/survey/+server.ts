@@ -27,7 +27,13 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!survey) return json({ error: 'Survey is not published' }, { status: 409 });
 
 	const existing = await database.collection('submissions').findOne({ surveyId: String(survey.id), accountId: locals.user.id });
-	if (existing) return json({ error: 'Submission already recorded' }, { status: 409 });
+	if (existing) {
+		const submissionId = typeof existing.id === 'string' ? existing.id : undefined;
+		if (existing.participantRandomId === body.participantRandomId) {
+			return json({ submitted: true, alreadySubmitted: true, submissionId });
+		}
+		return json({ error: 'Submission already recorded', submissionId }, { status: 409 });
+	}
 
 	const surveyDocument = survey as Record<string, unknown>;
 	const fallbackQuestions = Array.isArray(surveyDocument.publishedQuestions)

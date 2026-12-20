@@ -177,6 +177,35 @@ it('shows built-in familiarity choices and only the selected choice’s follow-u
 	expect(within(group).queryByRole('radio', { name: 'Interested' })).toBeNull();
 });
 
+it('confirms an existing submission and links to the saved response', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({
+		error: 'Submission already recorded',
+		submissionId: 'submission-1'
+	}), {
+		status: 409,
+		headers: { 'content-type': 'application/json' }
+	}))));
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [{ id: 'optional', category: 'Only category', type: 'shortText', prompt: 'Optional question', required: false, page: 0 }],
+			categories: [{ id: 'only-category', name: 'Only category', skippable: false }],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /start the survey/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /review answers/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /submit response/i }));
+
+	expect(await screen.findByText('A response for this survey was already recorded for your account.')).toBeTruthy();
+	expect(screen.getByRole('link', { name: 'View your saved response' }).getAttribute('href'))
+		.toBe('/profile/results/submission-1');
+	expect(screen.queryByText('Your response could not be submitted. Check your connection and try again.')).toBeNull();
+});
+
 it('shows a distinct closed-survey message without an expected launch date', () => {
 	render(SurveyPage, {
 		data: {
