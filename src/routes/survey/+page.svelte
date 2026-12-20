@@ -9,6 +9,7 @@
 		clearAnswer,
 		describeAnswer,
 		detailMaxLength,
+		getNumericValidationError,
 		getVisibleQuestions,
 		normalizeMultiSelection,
 		resolvePrompt,
@@ -79,6 +80,23 @@
 	function categoryFor(question: SurveyQuestion): string {
 		const category = question.category?.trim();
 		return category || 'Uncategorized';
+	}
+	function numericValidationMessage(question: SurveyQuestion): string | undefined {
+		if (!validationVisible || question.type !== 'numeric') return undefined;
+
+		const error = getNumericValidationError(question, answers[question.id]);
+		if (!error) return undefined;
+		if (error === 'invalid') return t.numericInvalid;
+		if (question.min !== undefined && question.max !== undefined) {
+			return t.numericRange.replace('{min}', String(question.min)).replace('{max}', String(question.max));
+		}
+		if (error === 'below-minimum' && question.min !== undefined) {
+			return t.numericMinimum.replace('{min}', String(question.min));
+		}
+		if (error === 'above-maximum' && question.max !== undefined) {
+			return t.numericMaximum.replace('{max}', String(question.max));
+		}
+		return undefined;
 	}
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
@@ -622,8 +640,10 @@
 									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
 								</div>
 							{:else if question.type === 'numeric'}
+								{@const numericError = numericValidationMessage(question)}
 								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
-								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
+								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} aria-invalid={numericError ? 'true' : undefined} aria-describedby={numericError ? `${question.id}-numeric-error` : undefined} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
+								{#if numericError}<p id={`${question.id}-numeric-error`} class="inline-message" role="alert">{numericError}</p>{/if}
 							{:else}
 								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<input class="text-input" id={question.id} type="text" maxlength={question.maxLength} placeholder={t.textPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
