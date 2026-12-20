@@ -49,6 +49,7 @@
 		getDisplayRuleRoots,
 		getQuestionCategorySelection,
 		moveQuestion,
+		moveQuestionToRetiredCategory,
 		normalizeQuestionCategory,
 		questionCategoryName,
 		questionCsvColumns,
@@ -56,12 +57,14 @@
 		reconcileCentralAnswerUsage,
 		renameQuestionCategory,
 		setQuestionCategory,
+		restoreQuestionCategory,
 		type AdminCategory,
 		type QuestionValidationIssue,
 		updateQuestion,
 		validateImportedPipedPrompts,
 		validateQuestion
 	} from '../../lib/admin/admin-model';
+	import { isRetiredCategory } from '../../lib/admin/category-model';
 import { createSaveQueue } from '../../lib/admin/save-queue';
 import { saveDraftBeforePreview } from '../../lib/admin/preview';
 import {
@@ -168,6 +171,7 @@ import {
 	const questionCategories = $derived([...categories].sort((left, right) =>
 		left.displayPosition - right.displayPosition || left.name.localeCompare(right.name)
 	));
+	const editableQuestionCategories = $derived(questionCategories.filter((category) => !isRetiredCategory(category)));
 	const categoryRows = $derived(categories
 		.map((category) => {
 			const questionCount = countQuestionsInCategory(adminState.questions, category, categories);
@@ -315,6 +319,21 @@ import {
 		return { ...category, questionCount };
 	}
 
+	function appendCategory(category: AdminCategory): void {
+		const updated = [...categories.filter((item) => item.id !== category.id), category];
+		const retired = updated.find(isRetiredCategory);
+		if (retired) {
+			const highestPosition = updated
+				.filter((item) => item.id !== retired.id)
+				.reduce((highest, item) => Math.max(highest, item.displayPosition), -1);
+			categories = updated.map((item) =>
+				item.id === retired.id ? { ...item, displayPosition: highestPosition + 1 } : item
+			);
+			return;
+		}
+		categories = updated;
+	}
+
 	async function categoryRequest<T>(url: string, init?: RequestInit): Promise<T> {
 		const response = await fetch(url, init);
 		if (!response.ok) {
@@ -348,7 +367,7 @@ import {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ name })
 			});
-			categories = [...categories, categoryWithCount(result.category)];
+			appendCategory(categoryWithCount(result.category));
 			newCategoryName = '';
 			feedback = t.categoryCreated;
 		} catch (cause) {
@@ -364,6 +383,17 @@ import {
 
 	function categoryIsProtected(category: AdminCategory): boolean {
 		return !canDeleteCategory({ ...category, questionCount: 0 });
+	}
+
+	function categoryReservedHint(category: AdminCategory): string {
+		return isRetiredCategory(category) ? t.categoryRetiredHint : t.categoryUncategorizedHint;
+	}
+
+	function canMoveCategory(categoryId: string, direction: -1 | 1): boolean {
+		const index = categoryRows.findIndex((category) => category.id === categoryId);
+		const category = categoryRows[index];
+		const target = categoryRows[index + direction];
+		return Boolean(category && target && !categoryIsProtected(category) && !categoryIsProtected(target));
 	}
 
 	function categoryUsageMessage(category: AdminCategory): string | undefined {
@@ -400,7 +430,7 @@ import {
 			const duplicate = findManagedCategory(created.name);
 			if (duplicate) return duplicate;
 			createdCategories?.push(created);
-			categories = [...categories, created];
+			appendCategory(created);
 			return created;
 		} catch (cause) {
 			if (cause instanceof CategoryRequestError && cause.status === 409) {
@@ -448,6 +478,10 @@ import {
 	}
 
 	async function renameCategory(category: AdminCategory) {
+		if (categoryIsProtected(category)) {
+			feedback = t.categoryProtected;
+			return;
+		}
 		if (adminState.locked || categoryMutationPending || questionMutationPending) {
 			feedback = t.lockedMessage;
 			return;
@@ -491,6 +525,10 @@ import {
 	}
 
 	async function toggleCategorySkippable(category: AdminCategory, skippable: boolean) {
+		if (categoryIsProtected(category)) {
+			feedback = t.categoryProtected;
+			return;
+		}
 		if (adminState.locked || categoryMutationPending || categoryMutationQueued || questionMutationPending) {
 			feedback = t.lockedMessage;
 			return;
@@ -535,6 +573,10 @@ import {
 		const category = categoryRows[index];
 		const target = categoryRows[index + direction];
 		if (!category || !target) return;
+		if (categoryIsProtected(category) || categoryIsProtected(target)) {
+			feedback = t.categoryProtected;
+			return;
+		}
 		const originalPositions = new Map([
 			[category.id, category.displayPosition],
 			[target.id, target.displayPosition]
@@ -698,12 +740,13 @@ import {
 	function saveQuestionDraft(): Promise<boolean> {
 		if (questionMutationBlocked()) return Promise.resolve(false);
 		if (!draft) return Promise.resolve(false);
-		const result = updateQuestion(draft, {}, questionMutationLocked);
+		const questionToSave = draft.status === 'retired' ? restoreQuestionCategory(draft, categories) : draft;
+		const result = updateQuestion(questionToSave, {}, questionMutationLocked);
 		if (result.error) {
 			feedback = t.lockedMessage;
 			return Promise.resolve(false);
 		}
-		const issues = validateQuestion(draft);
+		const issues = validateQuestion(questionToSave);
 		if (issues.length) {
 			validationIssues = collectQuestionValidationIssues(adminState.questions);
 			feedback = t.validationFailed;
@@ -885,7 +928,8 @@ import {
 		if (questionMutationBlocked()) return;
 		const source = draft ?? selectedQuestion;
 		if (!source) return;
-		const clone = cloneQuestionModel(source, createCloneIdFactory(adminState.questions)) as AdminQuestion;
+		const cloneSource = source.status === 'retired' ? restoreQuestionCategory(source, categories) : source;
+		const clone = cloneQuestionModel(cloneSource, createCloneIdFactory(adminState.questions)) as AdminQuestion;
 		const sourceIndex = adminState.questions.findIndex((question) => question.id === source.id);
 		adminState.questions = [...adminState.questions.slice(0, sourceIndex + 1), clone, ...adminState.questions.slice(sourceIndex + 1)];
 		adminState.answers = reconcileCentralAnswerUsage(adminState.answers, adminState.questions);
@@ -911,7 +955,15 @@ import {
 
 	function setQuestionStatus(questionId: string, status: QuestionStatus) {
 		if (questionMutationBlocked()) return;
-		adminState.questions = adminState.questions.map((question) => question.id === questionId ? { ...question, status } : question);
+		adminState.questions = adminState.questions.map((question) => {
+			if (question.id !== questionId) return question;
+			const categorized = status === 'retired'
+				? moveQuestionToRetiredCategory(question, categories)
+				: question.status === 'retired'
+					? restoreQuestionCategory(question, categories)
+					: question;
+			return { ...categorized, status };
+		});
 		if (selectedQuestionId === questionId) {
 			const updated = adminState.questions.find((question) => question.id === questionId);
 			if (updated) draft = JSON.parse(JSON.stringify(updated)) as AdminQuestion;
@@ -1283,16 +1335,26 @@ import {
 							<thead><tr><th>{t.categoryName}</th><th>{t.categoryOrder}</th><th>{t.categoryQuestionCount}</th><th>{t.categorySkippable}</th><th></th></tr></thead>
 							<tbody>
 								{#each categoryRows as category, index (category.id)}
-									<tr>
-										<td><label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} /></td>
+									<tr class={{ 'reserved-category-row': categoryIsProtected(category) }}>
+										<td>
+											{#if categoryIsProtected(category)}
+												<div class="category-reserved-cell">
+													<strong>{category.name}</strong>
+													<span class="category-reserved-badge">{t.categoryReserved}</span>
+													<small>{t.categoryHiddenFromParticipants} · {categoryReservedHint(category)}</small>
+												</div>
+											{:else}
+												<label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} />
+											{/if}
+										</td>
 										<td>{category.displayPosition + 1}</td>
 										<td>{category.questionCount ?? 0}</td>
-										<td><span class="checkbox-cell"><input type="checkbox" aria-label={category.name} checked={Boolean(category.skippable)} disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} aria-busy={categoryBusy === `skippable-${category.id}`} onchange={(event) => toggleCategorySkippable(category, event.currentTarget.checked)} />{#if categoryBusy === `skippable-${category.id}`}<BusyIcon busy={true} icon={Check} size={13} />{/if}</span></td>
+										<td><span class="checkbox-cell"><input type="checkbox" aria-label={category.name} checked={Boolean(category.skippable)} disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy) || categoryIsProtected(category)} aria-busy={categoryBusy === `skippable-${category.id}`} onchange={(event) => toggleCategorySkippable(category, event.currentTarget.checked)} />{#if categoryBusy === `skippable-${category.id}`}<BusyIcon busy={true} icon={Check} size={13} />{/if}</span></td>
 										<td>
 											<div class="category-row-actions" role="toolbar" aria-label={`${category.name} category actions`}>
-												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || 												index === 0 || Boolean(categoryBusy)} aria-busy={categoryBusy === `move-${category.id}`} onclick={() => moveCategory(category.id, -1)}><BusyIcon busy={categoryBusy === `move-${category.id}`} icon={ArrowUp} size={14} />{t.moveUp}</button>
-																								<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || index === categoryRows.length - 1 || Boolean(categoryBusy)} aria-busy={categoryBusy === `move-${category.id}`} onclick={() => moveCategory(category.id, 1)}><BusyIcon busy={categoryBusy === `move-${category.id}`} icon={ArrowDown} size={14} />{t.moveDown}</button>
-																								<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} aria-busy={categoryBusy === `rename-${category.id}`} onclick={() => renameCategory(category)}><BusyIcon busy={categoryBusy === `rename-${category.id}`} icon={Check} size={14} />{categoryBusy === `rename-${category.id}` ? t.saving : t.renameCategory}</button>
+												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || !canMoveCategory(category.id, -1) || Boolean(categoryBusy)} aria-busy={categoryBusy === `move-${category.id}`} onclick={() => moveCategory(category.id, -1)}><BusyIcon busy={categoryBusy === `move-${category.id}`} icon={ArrowUp} size={14} />{t.moveUp}</button>
+												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || !canMoveCategory(category.id, 1) || Boolean(categoryBusy)} aria-busy={categoryBusy === `move-${category.id}`} onclick={() => moveCategory(category.id, 1)}><BusyIcon busy={categoryBusy === `move-${category.id}`} icon={ArrowDown} size={14} />{t.moveDown}</button>
+												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || categoryIsProtected(category) || Boolean(categoryBusy)} aria-busy={categoryBusy === `rename-${category.id}`} onclick={() => renameCategory(category)}><BusyIcon busy={categoryBusy === `rename-${category.id}`} icon={Check} size={14} />{categoryBusy === `rename-${category.id}` ? t.saving : t.renameCategory}</button>
 																								<button class="text-action danger-action" type="button" disabled={adminState.locked || Boolean(categoryBusy) || categoryIsProtected(category)} aria-busy={categoryBusy === `delete-${category.id}`} title={categoryIsProtected(category) ? t.categoryProtected : categoryUsageMessage(category)} onclick={() => deleteCategory(category)}><BusyIcon busy={categoryBusy === `delete-${category.id}`} icon={X} size={14} />{categoryBusy === `delete-${category.id}` ? t.removing : t.deleteCategory}</button>
 											</div>
 										</td>
@@ -1331,7 +1393,7 @@ import {
 								<div class="editor-heading"><div><p class="eyebrow">{t.editQuestion}</p><h2>{draft.id}</h2>{#if selectedQuestion}<span class={`question-status publication-${publicationOf(selectedQuestion).state}`} title={publicationHint(selectedQuestion)}>{publicationLabel(selectedQuestion)}</span>{/if}</div><div class="editor-heading-actions"><button class="icon-button" type="button" title={t.duplicateQuestion} aria-label={t.duplicateQuestion} disabled={questionMutationLocked || busy.isBusy('duplicate')} aria-busy={busy.isBusy('duplicate')} onclick={() => withBusy('duplicate', duplicateQuestion)}><BusyIcon busy={busy.isBusy('duplicate')} icon={Copy} size={17} /></button><button class="icon-button" type="button" title={t.closeEditor} aria-label={t.closeEditor} onclick={() => { draft = null; selectedQuestionId = ''; }}><X size={17} aria-hidden="true" /></button></div></div>
 								{#if questionMutationLocked}<p class="editor-lock"><LockKeyhole size={14} aria-hidden="true" />{t.lockedMessage}</p>{/if}
 								<label for="draft-prompt">{t.questionText}</label><textarea id="draft-prompt" rows="3" bind:value={draft.prompt} disabled={questionMutationLocked}></textarea>
-								<div class="editor-two-col"><div><label for="draft-category">{t.questionCategory}</label><select id="draft-category" value={draft.categoryId ?? ''} disabled={questionMutationLocked} onchange={(event) => changeDraftCategory(event.currentTarget.value)}>{#each categoryRows as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></div><div><label for="draft-type">{t.questionType}</label><select id="draft-type" value={draft.type} disabled={questionMutationLocked} onchange={(event) => changeDraftType(event.currentTarget.value as QuestionType)}>{#each questionTypes as type (type)}<option value={type}>{typeLabel(type)}</option>{/each}</select></div></div>
+								<div class="editor-two-col"><div><label for="draft-category">{t.questionCategory}</label>{#if draft.status === 'retired'}<div class="category-reserved-question"><strong>{questionCategoryName(draft, categories)}</strong><span class="category-reserved-badge">{t.categoryReserved}</span></div>{:else}<select id="draft-category" value={draft.categoryId ?? ''} disabled={questionMutationLocked} onchange={(event) => changeDraftCategory(event.currentTarget.value)}>{#each editableQuestionCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select>{/if}</div><div><label for="draft-type">{t.questionType}</label><select id="draft-type" value={draft.type} disabled={questionMutationLocked} onchange={(event) => changeDraftType(event.currentTarget.value as QuestionType)}>{#each questionTypes as type (type)}<option value={type}>{typeLabel(type)}</option>{/each}</select></div></div>
 								<label for="draft-description">{t.questionDescription}</label><textarea id="draft-description" rows="2" bind:value={draft.description} disabled={questionMutationLocked}></textarea>
 								<label class="check-setting"><input type="checkbox" bind:checked={draft.required} disabled={questionMutationLocked} /><span>{t.questionRequired}</span></label>
 								{#if ['single', 'multi', 'familiarity', 'dropdown'].includes(draft.type)}
@@ -1456,4 +1518,5 @@ import {
 	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom,.team-management-link { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading p:last-child { max-width:100%; }.page-heading-actions { width:100%; }.page-heading-actions .action-button { flex:1; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px 46px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.category-table { display:block; width:100%; }.category-table thead,.category-table tbody,.category-table tr { display:block; }.category-table thead tr,.category-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,auto) minmax(64px,auto); gap:0 8px; }.category-table thead th:last-child { display:none; }.category-table tbody td { min-width:0; }.category-table tbody td:last-child { grid-column:1 / -1; }.category-table .category-inline-input { width:100%; min-width:0; }.category-row-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }.category-row-actions button { width:100%; min-width:0; min-height:36px; justify-content:center; text-align:center; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }
 	@media (max-width:480px) { .breadcrumb { font-size:9px; }.topbar-actions { gap:8px; }.save-state { display:none; }.lock-toggle { font-size:9px; }.metric-grid { grid-template-columns:1fr 1fr; gap:7px; }.metric-panel { min-height:140px; padding:12px; }.metric-panel > strong { font-size:24px; }.metric-panel > strong.metric-word { font-size:16px; }.metric-panel small { font-size:7px; }.metric-panel p { font-size:8px; }.table-toolbar { padding:10px; }.search-field { min-width:0; width:100%; }.table-note { align-items:flex-start; padding:0 10px; }.table-scroll table:not(.category-table) { min-width:620px; }.question-toolbar-actions .action-button { flex:1; }.segmented { width:100%; }.segmented button { flex:1; justify-content:center; }.list-heading { grid-template-columns:minmax(0,1fr) 64px 56px 48px 42px; padding:0 6px; font-size:7px; }.question-admin-row { grid-template-columns:minmax(0,1fr) 64px 56px 48px 42px; }.question-order { font-size:8px; }.question-row-text strong { font-size:9px; }.question-row-text small { font-size:7px; }.question-editor { padding:12px; }.editor-two-col { gap:6px; }.flow-panel { padding:12px 8px; }.flow-node { grid-template-columns:20px minmax(0,1fr) 42px; gap:6px; }.flow-node h3 { font-size:10px; }.flow-legend { justify-content:flex-start; gap:10px; font-size:8px; }.answer-create { padding:10px; flex-wrap:wrap; }.answer-create .action-button { width:100%; }.question-footer > div { flex-direction:column; }.question-footer > div button { width:100%; } }
 	.validation-panel { margin:0 0 16px; padding:16px; background:linear-gradient(135deg, rgba(225,168,155,.1), rgba(17,23,29,.98)); border:1px solid rgba(225,168,155,.35); border-left:3px solid #e1a89b; }.validation-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }.validation-panel-heading h2 { margin:4px 0 0; color:#fff; font-size:16px; line-height:1.2; }.validation-count { display:grid; place-items:center; min-width:32px; height:32px; padding:0 8px; border:1px solid rgba(225,168,155,.45); border-radius:999px; color:#f0c0b5; font-size:12px; font-weight:700; }.validation-panel-intro { max-width:720px; margin:10px 0 14px; color:#c5c6c7; font-size:11px; line-height:1.55; }.validation-issue-list { display:grid; gap:8px; }.validation-issue-card { display:grid; gap:6px; width:100%; padding:11px 12px; border:1px solid rgba(197,198,199,.14); background:rgba(8,12,15,.52); color:inherit; text-align:left; cursor:pointer; transition:border-color .15s ease, background .15s ease, transform .15s ease; }.validation-issue-card:hover,.validation-issue-card:focus-visible { border-color:rgba(102,252,241,.45); background:rgba(102,252,241,.06); transform:translateX(2px); outline:none; }.validation-issue-topline { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }.validation-issue-topline strong { min-width:0; overflow:hidden; color:#fff; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }.validation-issue-topline span { flex:none; color:#9daaae; font-size:9px; }.validation-issue-meta { display:flex; flex-wrap:wrap; gap:8px; color:#e1a89b; font-size:9px; }.validation-issue-meta code { color:#8f9a9e; }.validation-issue-card p { margin:0; color:#c5c6c7; font-size:10px; line-height:1.45; }.validation-issue-action { color:#66fcf1; font-size:9px; font-weight:600; }
+	.category-reserved-cell { display:grid; justify-items:start; gap:4px; }.category-reserved-cell strong,.category-reserved-question strong { color:#fff; font-size:11px; }.category-reserved-cell small { color:#9ca8ac; font-size:8px; line-height:1.4; }.category-reserved-badge { display:inline-flex; width:max-content; padding:3px 5px; border:1px solid rgba(228,216,164,.28); background:rgba(228,216,164,.07); color:#e4d8a4; font-size:7px; font-weight:800; letter-spacing:.08em; }.reserved-category-row { background:linear-gradient(90deg,rgba(228,216,164,.035),transparent 65%); }.category-reserved-question { display:grid; justify-items:start; gap:5px; min-height:34px; align-content:center; }
 </style>

@@ -1,4 +1,10 @@
 import { normalizeShowWhen, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../survey/model';
+import {
+	isProtectedCategory,
+	isRetiredCategory,
+	isUncategorizedCategory,
+	normalizeCategoryKey
+} from './category-model';
 
 export interface QuestionChangeResult {
 	questions: SurveyQuestion[];
@@ -40,6 +46,50 @@ export interface AdminCategory {
 	system: boolean;
 	skippable?: boolean;
 	questionCount?: number;
+}
+
+export function moveQuestionToRetiredCategory<T extends SurveyQuestion>(
+	question: T,
+	categories: readonly AdminCategory[]
+): T {
+	const retired = categories.find(isRetiredCategory);
+	if (!retired) return question;
+	const source = categories.find((category) =>
+		category.id === question.categoryId && !isRetiredCategory(category)
+	) ?? categories.find((category) =>
+		normalizeCategoryKey(category.name) === normalizeCategoryKey(question.category) && !isRetiredCategory(category)
+	) ?? categories.find(isUncategorizedCategory);
+	if (!source) return question;
+	return {
+		...question,
+		categoryId: retired.id,
+		category: retired.name,
+		skippable: false,
+		retiredFromCategoryId: question.retiredFromCategoryId ?? source.id,
+		retiredFromCategory: question.retiredFromCategory ?? source.name
+	};
+}
+
+export function restoreQuestionCategory<T extends SurveyQuestion>(
+	question: T,
+	categories: readonly AdminCategory[]
+): T {
+	const previous = categories.find((category) =>
+		category.id === question.retiredFromCategoryId && !isRetiredCategory(category)
+	) ?? categories.find((category) =>
+		question.retiredFromCategory !== undefined
+		&& normalizeCategoryKey(category.name) === normalizeCategoryKey(question.retiredFromCategory)
+		&& !isRetiredCategory(category)
+	) ?? categories.find(isUncategorizedCategory);
+	if (!previous) return question;
+	return {
+		...question,
+		categoryId: previous.id,
+		category: previous.name,
+		skippable: previous.skippable === true,
+		retiredFromCategoryId: undefined,
+		retiredFromCategory: undefined
+	};
 }
 
 export interface QuestionCategorySelection {
@@ -92,7 +142,14 @@ export function setQuestionCategory<T extends SurveyQuestion>(
 ): T {
 	const selected = categories.find((category) => category.id === categoryId);
 	return selected
-		? { ...question, categoryId: selected.id, category: selected.name, skippable: selected.skippable === true }
+		? {
+			...question,
+			categoryId: selected.id,
+			category: selected.name,
+			skippable: selected.skippable === true,
+			retiredFromCategoryId: undefined,
+			retiredFromCategory: undefined
+		}
 		: question;
 }
 
@@ -139,8 +196,7 @@ export function renameQuestionCategoryFilter(activeCategory: string, previousNam
 }
 
 export function canDeleteCategory(category: Pick<AdminCategory, 'name' | 'system' | 'questionCount'>): boolean {
-	const isUncategorized = category.system && normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized';
-	return !isUncategorized && (category.questionCount ?? 0) === 0;
+	return !isProtectedCategory(category) && (category.questionCount ?? 0) === 0;
 }
 
 type AdminQuestion = SurveyQuestion & { status?: 'draft' | 'published' | 'retired' };

@@ -14,11 +14,13 @@ import {
 	getQuestionCategorySelection,
 	countQuestionsInCategory,
 	moveQuestion,
+	moveQuestionToRetiredCategory,
 	normalizeQuestionCategory,
 	questionCategoryLabel,
 	reconcileCentralAnswerUsage,
 	renameQuestionCategory,
 	renameQuestionCategoryFilter,
+	restoreQuestionCategory,
 	setQuestionCategory,
 	updateQuestion,
 	validateImportedPipedPrompts,
@@ -67,6 +69,41 @@ describe('questionsToExportRows', () => {
 });
 
 describe('advanced question administration', () => {
+	it('moves retired questions into the reserved category and restores their previous category when available', () => {
+		const categories = [
+			{ id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true },
+			{ id: 'practice', name: 'Practice', displayPosition: 1, system: false, skippable: true },
+			{ id: 'retired', name: 'Retired', displayPosition: 2, system: true }
+		];
+		const question: SurveyQuestion = {
+			id: 'q1',
+			category: 'Practice',
+			categoryId: 'practice',
+			type: 'shortText',
+			prompt: 'Question'
+		};
+
+		const retired = moveQuestionToRetiredCategory(question, categories);
+		expect(retired).toMatchObject({
+			categoryId: 'retired',
+			category: 'Retired',
+			skippable: false,
+			retiredFromCategoryId: 'practice',
+			retiredFromCategory: 'Practice'
+		});
+		expect(restoreQuestionCategory(retired, categories)).toMatchObject({
+			categoryId: 'practice',
+			category: 'Practice',
+			skippable: true,
+			retiredFromCategoryId: undefined,
+			retiredFromCategory: undefined
+		});
+		expect(restoreQuestionCategory(retired, categories.filter((category) => category.id !== 'practice'))).toMatchObject({
+			categoryId: 'uncategorized',
+			category: 'Uncategorized'
+		});
+	});
+
 	it('collects readable structured issues for active questions', () => {
 		const questions: SurveyQuestion[] = [
 			{ id: 'root', category: 'Context', type: 'single', prompt: 'Role', options: [{ id: 'yes', label: 'Yes' }] },

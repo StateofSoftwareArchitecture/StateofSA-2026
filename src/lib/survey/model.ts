@@ -49,6 +49,8 @@ export interface SurveyQuestion {
 	id: string;
 	category: string;
 	categoryId?: string;
+	retiredFromCategoryId?: string;
+	retiredFromCategory?: string;
 	type: QuestionType;
 	prompt: string;
 	description?: string;

@@ -94,7 +94,9 @@ describe('PUT /api/admin/state persistence', () => {
 	const testCategories = [
 		{ id: 'new-section-category', name: 'New section', displayPosition: 0, system: false },
 		{ id: 'roles-category', name: 'Roles', displayPosition: 1, system: false },
-		{ id: 'context-category', name: 'Context', displayPosition: 2, system: false }
+		{ id: 'context-category', name: 'Context', displayPosition: 2, system: false },
+		{ id: 'uncategorized-category', name: 'Uncategorized', displayPosition: 100, system: true },
+		{ id: 'retired-category', name: 'Retired', displayPosition: 101, system: true }
 	];
 
 	beforeEach(() => {
@@ -120,6 +122,47 @@ describe('PUT /api/admin/state persistence', () => {
 		expect(saved.find((document) => document.id === 'q-1')).toMatchObject({ page: 1 });
 		expect(saved.find((document) => document.id === 'q-2')).toMatchObject({ page: 2 });
 		expect(saved.find((document) => document.id === 'q-3')).toMatchObject({ page: 1 });
+	});
+
+	it('automatically moves retired questions into Retired and restores active questions out of it', async () => {
+		const retiredQuestion = {
+			id: 'retired-q',
+			category: 'Roles',
+			categoryId: 'roles-category',
+			type: 'shortText',
+			prompt: 'Retired question',
+			required: false,
+			status: 'retired'
+		};
+		const misplacedActiveQuestion = {
+			id: 'active-q',
+			category: 'Retired',
+			categoryId: 'retired-category',
+			retiredFromCategoryId: 'roles-category',
+			retiredFromCategory: 'Roles',
+			type: 'shortText',
+			prompt: 'Active question',
+			required: false,
+			status: 'draft'
+		};
+
+		const response = await save(adminState({ questions: [retiredQuestion, misplacedActiveQuestion] }));
+
+		expect(response.status).toBe(200);
+		const saved = documents.get('questions') ?? [];
+		expect(saved.find((question) => question.id === retiredQuestion.id)).toMatchObject({
+			categoryId: 'retired-category',
+			category: 'Retired',
+			status: 'retired',
+			retiredFromCategoryId: 'roles-category',
+			retiredFromCategory: 'Roles'
+		});
+		expect(saved.find((question) => question.id === misplacedActiveQuestion.id)).toMatchObject({
+			categoryId: 'roles-category',
+			category: 'Roles',
+			status: 'draft'
+		});
+		expect(saved.find((question) => question.id === misplacedActiveQuestion.id)).not.toHaveProperty('retiredFromCategoryId');
 	});
 
 	it('saves the blank question created by the "Add question" button', async () => {

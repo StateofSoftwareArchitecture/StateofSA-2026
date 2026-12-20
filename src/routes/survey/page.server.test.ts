@@ -23,7 +23,7 @@ const publishedQuestion: {
 	surveyId: 'main-survey'
 };
 const draftQuestion = { ...publishedQuestion, prompt: { EN: 'Draft text' } };
-type SurveyRouteResult = { routeMode: string; questions: Array<{ prompt: string; skippable?: boolean }> };
+type SurveyRouteResult = { routeMode: string; questions: Array<{ id: string; category?: string; prompt: string; skippable?: boolean }> };
 
 function setupDatabase() {
 	listCategories.mockResolvedValue([]);
@@ -88,5 +88,43 @@ describe('survey publication route', () => {
 		};
 
 		expect(participant.questions[0]).toMatchObject({ category: 'Architecture', categoryId: 'category-1', skippable: true });
+	});
+
+	it('hides reserved categories from participants without dropping uncategorized question content', async () => {
+		setupDatabase();
+		listCategories.mockResolvedValue([
+			{ id: 'uncategorized', surveyId: 'main-survey', name: 'Uncategorized', displayPosition: 0, system: true, skippable: false, normalizedName: 'uncategorized' },
+			{ id: 'retired', surveyId: 'main-survey', name: 'Retired', displayPosition: 3, system: true, skippable: false, normalizedName: 'retired' },
+			{ id: 'context', surveyId: 'main-survey', name: 'Context', displayPosition: 1, system: false, skippable: false, normalizedName: 'context' }
+		]);
+		const published = [
+			{ ...publishedQuestion, id: 'uncat-q', category: 'Uncategorized', categoryId: 'uncategorized' },
+			{ ...publishedQuestion, id: 'retired-q', category: 'Retired', categoryId: 'retired' },
+			{ ...publishedQuestion, id: 'retired-status-q', status: 'retired' },
+			{ ...publishedQuestion, id: 'context-q', category: 'Context', categoryId: 'context' }
+		];
+		getDatabase.mockResolvedValue({
+			collection: (name: string) => ({
+				findOne: async () => name === 'surveys' ? {
+					id: 'main-survey',
+					status: 'published',
+					expectedLaunchDate: '',
+					publishedQuestions: published
+				} : null,
+				find: vi.fn()
+			})
+		});
+
+		const participant = await load({
+			url: new URL('http://localhost/survey'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0]) as SurveyRouteResult & {
+			questions: Array<{ id: string; category: string }>;
+		};
+
+		expect(participant.questions.map((question) => question.id)).toEqual(['uncat-q', 'context-q']);
+		expect(participant.questions[0]?.category).toBe('Additional questions');
+		expect(participant.questions.map((question) => question.category)).not.toContain('Uncategorized');
+		expect(participant.questions.map((question) => question.category)).not.toContain('Retired');
 	});
 });

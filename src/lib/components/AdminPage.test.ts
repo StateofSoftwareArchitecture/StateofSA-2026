@@ -20,7 +20,9 @@ type Question = {
 	prompt: string;
 	required: boolean;
 	page: number;
-	status: 'draft';
+	status: 'draft' | 'published' | 'retired';
+	retiredFromCategoryId?: string;
+	retiredFromCategory?: string;
 };
 type AdminUser = { id: string; name: string; email: string; role: 'participant' | 'admin'; active: boolean };
 type PageDataFixture = {
@@ -40,6 +42,7 @@ type FetchCall = [RequestInfo | URL, RequestInit?];
 type FetchMock = { mock: { calls: FetchCall[] } };
 
 const uncategorized: Category = { id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true };
+const retired: Category = { id: 'retired', name: 'Retired', displayPosition: 3, system: true };
 
 function category(id: string, name: string, displayPosition: number, skippable = false): Category {
 	return { id, name, displayPosition, system: false, skippable };
@@ -233,6 +236,63 @@ afterEach(() => {
 		await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
 		const body = JSON.parse(String((callsFor(fetchMock, 'PATCH')[0]![1] as RequestInit).body)) as { skippable: boolean };
 		expect(body).toEqual({ skippable: true });
+	});
+
+	it('shows both reserved categories as hidden and disables their configuration controls', async () => {
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1), retired]
+		}));
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+
+		const categoryTable = screen.getByRole('table');
+		expect(within(categoryTable).getAllByText('RESERVED')).toHaveLength(2);
+		expect(within(categoryTable).getAllByText(/Hidden from participants/)).toHaveLength(2);
+		expect(within(categoryTable).getByText(/Automatically stores retired questions/)).toBeTruthy();
+
+		for (const name of ['Uncategorized', 'Retired']) {
+			const row = within(categoryTable).getByText(name).closest('tr');
+			expect(row).toBeTruthy();
+			expect(within(row as HTMLTableRowElement).queryByLabelText(`Category name: ${name}`)).toBeNull();
+			expect((within(row as HTMLTableRowElement).getByRole('checkbox', { name }) as HTMLInputElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Save name' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Move question up' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Move question down' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }) as HTMLButtonElement).disabled).toBe(true);
+		}
+	});
+
+	it('automatically moves retired questions into Retired and restores their prior category', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1, true), retired],
+			questions: [question('q1', 'Practice', 'practice')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getAllByRole('button', { name: /q1 prompt/ })[0]);
+		expect(Array.from((screen.getByLabelText('Category', { selector: 'select#draft-category' }) as HTMLSelectElement).options).map((option) => option.value)).not.toContain('retired');
+		await fireEvent.click(screen.getByRole('button', { name: 'Retire question' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		const retiredState = JSON.parse(String((callsFor(fetchMock, 'PUT')[0]![1] as RequestInit).body)) as { questions: Question[] };
+		expect(retiredState.questions[0]).toMatchObject({
+			status: 'retired',
+			categoryId: 'retired',
+			category: 'Retired',
+			retiredFromCategoryId: 'practice',
+			retiredFromCategory: 'Practice'
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Restore question' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(2));
+		const restoredState = JSON.parse(String((callsFor(fetchMock, 'PUT')[1]![1] as RequestInit).body)) as { questions: Question[] };
+		expect(restoredState.questions[0]).toMatchObject({
+			status: 'draft',
+			categoryId: 'practice',
+			category: 'Practice'
+		});
+		expect(restoredState.questions[0]).not.toHaveProperty('retiredFromCategoryId');
 	});
 
 	it('clears the active question category filter after deleting that category', async () => {
