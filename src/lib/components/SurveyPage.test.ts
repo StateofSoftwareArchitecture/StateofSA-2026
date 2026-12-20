@@ -69,6 +69,73 @@ function renderPreview() {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+it('keeps configured answer order and scale direction without randomization', async () => {
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'preview',
+			expectedLaunchDate: '',
+			questions: [
+				{
+					id: 'single-order',
+					category: 'Ordering',
+					type: 'single',
+					prompt: 'Single-order question',
+					options: [
+						{ id: 'first', label: 'First' },
+						{ id: 'anchored', label: 'Configured middle', anchor: true },
+						{ id: 'last', label: 'Last' }
+					]
+				},
+				{
+					id: 'multi-order',
+					category: 'Ordering',
+					type: 'multi',
+					prompt: 'Multi-order question',
+					options: [
+						{ id: 'one', label: 'One' },
+						{ id: 'two', label: 'Two' }
+					]
+				},
+				{
+					id: 'scale-order',
+					category: 'Ordering',
+					type: 'scale',
+					prompt: 'Scale-order question',
+					min: 2,
+					max: 4,
+					minLabel: 'Lowest',
+					maxLabel: 'Highest'
+				}
+			] satisfies SurveyQuestion[],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+
+	const singleGroup = screen.getByRole('group', { name: /Single-order question/ });
+	expect(within(singleGroup).getAllByRole('radio').map((input) => (input as HTMLInputElement).value)).toEqual([
+		'first',
+		'anchored',
+		'last'
+	]);
+
+	const multiGroup = screen.getByRole('group', { name: /Multi-order question/ });
+	expect(within(multiGroup).getAllByRole('checkbox').map((input) => (input as HTMLInputElement).id)).toEqual([
+		'multi-order-one',
+		'multi-order-two'
+	]);
+
+	const scaleGroup = screen.getByRole('group', { name: /Scale-order question/ });
+	expect(within(scaleGroup).getAllByRole('radio').map((input) => (input as HTMLInputElement).value)).toEqual(['2', '3', '4']);
+	expect(within(scaleGroup).getByText('Lowest')).toBeTruthy();
+	expect(within(scaleGroup).getByText('Highest')).toBeTruthy();
+	expect(random).not.toHaveBeenCalled();
 });
 
 it('shows a distinct closed-survey message without an expected launch date', () => {

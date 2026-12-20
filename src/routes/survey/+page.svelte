@@ -39,8 +39,6 @@
 	let currentPage = $state(0);
 	let answers = $state<AnswerMap>({});
 	let participantId = $state('');
-	let optionOrders = $state<Record<string, string[]>>({});
-	let scaleOrders = $state<Record<string, number[]>>({});
 	let validationVisible = $state(false);
 	let selectionMessage = $state('');
 	let submissionError = $state(false);
@@ -114,41 +112,16 @@
 			: new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
 	}
 
-	function shuffle<T>(items: T[]): T[] {
-		const result = [...items];
-		for (let index = result.length - 1; index > 0; index -= 1) {
-			const swapIndex = Math.floor(Math.random() * (index + 1));
-			[result[index], result[swapIndex]] = [result[swapIndex], result[index]];
-		}
-		return result;
-	}
-
-	function createOptionOrders(): Record<string, string[]> {
-		const result: Record<string, string[]> = {};
-		for (const question of activeQuestions) {
-			if (!question.options || !['single', 'multi'].includes(question.type)) continue;
-			const anchored = question.options.filter((option) => option.anchor).map((option) => option.id);
-			const movable = question.options.filter((option) => !option.anchor).map((option) => option.id);
-			result[question.id] = [...shuffle(movable), ...anchored];
-		}
-		return result;
-	}
-
-	function createScaleOrders(): Record<string, number[]> {
-		const result: Record<string, number[]> = {};
-		for (const question of activeQuestions.filter((item) => item.type === 'scale')) {
-			const values = Array.from({ length: (question.max ?? 5) - (question.min ?? 1) + 1 }, (_, index) => index + (question.min ?? 1));
-			result[question.id] = Math.random() < 0.5 ? values : values.reverse();
-		}
-		return result;
+	function scaleValues(question: SurveyQuestion): number[] {
+		const min = question.min ?? 1;
+		const max = question.max ?? 5;
+		return Array.from({ length: max - min + 1 }, (_, index) => index + min);
 	}
 
 	function startSurvey() {
 		if (routeMode === 'waiting') return;
 		participantId = routeMode === 'preview' ? '' : crypto.randomUUID();
 		answers = {};
-		optionOrders = createOptionOrders();
-		scaleOrders = createScaleOrders();
 		currentPage = 0;
 		submissionError = false;
 		stage = 'survey';
@@ -231,12 +204,6 @@
 
 	function selected(question: SurveyQuestion, option: SurveyOption): boolean {
 		return selectedValues(question).includes(option.id);
-	}
-
-	function orderedOptions(question: SurveyQuestion): SurveyOption[] {
-		const order = optionOrders[question.id];
-		if (!order) return question.options ?? [];
-		return order.map((id) => question.options?.find((option) => option.id === id)).filter((option): option is SurveyOption => Boolean(option));
 	}
 
 	function toggleMulti(question: SurveyQuestion, option: SurveyOption, checked: boolean) {
@@ -386,8 +353,6 @@
 	function resetSurvey() {
 		answers = {};
 		participantId = '';
-		optionOrders = {};
-		scaleOrders = {};
 		currentPage = 0;
 		stage = 'intro';
 		submissionError = false;
@@ -557,7 +522,7 @@
 								<div class="directions-box"><span aria-hidden="true">i</span><p>{question.description}</p></div>
 							{:else if question.type === 'single'}
 								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}. {t.choiceHint}</legend>
-									{#each orderedOptions(question) as option (option.id)}
+									{#each question.options ?? [] as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
 											<span class="custom-radio"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">↗</span>
@@ -577,7 +542,7 @@
 							{:else if question.type === 'multi'}
 								<p class="control-hint">{t.multiHint.replace('{max}', String(question.max ?? 99))}</p>
 								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
-									{#each orderedOptions(question) as option (option.id)}
+									{#each question.options ?? [] as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="checkbox" checked={selected(question, option)} onchange={(event) => toggleMulti(question, option, event.currentTarget.checked)} />
 											<span class="custom-check" aria-hidden="true"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">+</span>
@@ -592,11 +557,11 @@
 								<p class="control-hint">{t.scaleHint.replace('{min}', String(question.min ?? 1)).replace('{max}', String(question.max ?? 5))}</p>
 								<fieldset class="scale-fieldset"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
 									<div class="scale-labels">
-										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.maxLabel : question.minLabel}</span>
-										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.minLabel : question.maxLabel}</span>
+										<span>{question.minLabel}</span>
+										<span>{question.maxLabel}</span>
 									</div>
 									<div class="scale-options">
-										{#each scaleOrders[question.id] ?? [1, 2, 3, 4, 5] as value (value)}
+										{#each scaleValues(question) as value (value)}
 											<label class="scale-choice" for={`${question.id}-${value}`}><input id={`${question.id}-${value}`} type="radio" name={question.id} value={value} checked={String(answers[question.id]?.value) === String(value)} onchange={() => updateAnswer(question.id, { status: 'answered', value: String(value) })} /><span>{value}</span></label>
 										{/each}
 									</div>
