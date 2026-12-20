@@ -79,4 +79,44 @@ describe('summarizePublication', () => {
 		expect(['a', 'b', 'c'].map((id) => inserted.byQuestion.get(id)?.state)).toEqual(['live', 'live', 'live']);
 		expect(inserted.byQuestion.get('new')?.state).toBe('new');
 	});
+
+	it('ignores global regrouping caused by automatic category page assignment', () => {
+		const published = [
+			question('a1', { category: 'Category A' }),
+			question('a2', { category: 'Category A' }),
+			question('b1', { category: 'Category B' }),
+			question('b2', { category: 'Category B' })
+		];
+		const regroupedLive = [
+			question('b1', { category: 'Category B' }),
+			question('b2', { category: 'Category B' }),
+			question('a1', { category: 'Category A' }),
+			question('a2', { category: 'Category A' })
+		];
+
+		const summary = summarizePublication(regroupedLive, published, true);
+
+		expect([...summary.byQuestion.values()].map(({ state }) => state)).toEqual(['live', 'live', 'live', 'live']);
+		expect(summary.counts.changed).toBe(0);
+		expect(summary.pending).toBe(0);
+	});
+
+	it('does not count the questions as reordered when one changes category', () => {
+		const published = [
+			question('a1', { category: 'Category A' }),
+			question('a2', { category: 'Category A' }),
+			question('b1', { category: 'Category B' })
+		];
+		const live = [
+			question('a2', { category: 'Category A' }),
+			question('a1', { category: 'Category B' }),
+			question('b1', { category: 'Category B' })
+		];
+
+		const summary = summarizePublication(live, published, true);
+
+		expect(summary.byQuestion.get('a1')).toEqual({ state: 'changed', changes: ['category'] });
+		expect(summary.byQuestion.get('a2')).toEqual({ state: 'live', changes: [] });
+		expect(summary.byQuestion.get('b1')).toEqual({ state: 'live', changes: [] });
+	});
 });
