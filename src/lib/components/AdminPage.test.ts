@@ -26,6 +26,7 @@ type Question = {
 	retiredFromCategory?: string;
 };
 type AdminUser = { id: string; name: string; email: string; role: 'participant' | 'admin'; active: boolean };
+type Sponsor = { id: string; name: string; href: string; imageUrl?: string; imageAlt: string };
 type PageDataFixture = {
 	categories: Category[];
 	adminState: {
@@ -37,6 +38,7 @@ type PageDataFixture = {
 		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: Question[];
+		sponsors: Sponsor[];
 	};
 };
 type FetchCall = [RequestInfo | URL, RequestInit?];
@@ -62,7 +64,7 @@ function question(id: string, categoryName: string, categoryId: string): Questio
 	};
 }
 
-function pageData(input: { categories?: Category[]; questions?: Question[]; publishedQuestions?: Question[]; users?: AdminUser[] } = {}): PageDataFixture {
+function pageData(input: { categories?: Category[]; questions?: Question[]; publishedQuestions?: Question[]; users?: AdminUser[]; sponsors?: Sponsor[] } = {}): PageDataFixture {
 	return {
 		categories: input.categories ?? [uncategorized],
 		adminState: {
@@ -73,7 +75,8 @@ function pageData(input: { categories?: Category[]; questions?: Question[]; publ
 			surveyPublished: false,
 			surveyClosed: false,
 			expectedLaunchDate: '',
-			publishedQuestions: input.publishedQuestions ?? []
+			publishedQuestions: input.publishedQuestions ?? [],
+			sponsors: input.sponsors ?? [{ id: 'icepanel', name: 'IcePanel', href: 'https://icepanel.io/', imageUrl: '/icepanel-logo.png', imageAlt: 'Icepanel sponsorship' }]
 		}
 	};
 }
@@ -101,6 +104,20 @@ function callsFor(fetchMock: FetchMock, method: string) {
 		return method === 'GET' ? !requestMethod || requestMethod === 'GET' : requestMethod === method;
 	});
 }
+
+it('saves customized sponsors through the admin editor', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ saved: true })));
+	vi.stubGlobal('fetch', fetchMock);
+	renderAdmin(pageData());
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Sponsors' }));
+	await fireEvent.input(screen.getByLabelText('Sponsor name 1'), { target: { value: 'Acme Architecture' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Save sponsors' }));
+
+	await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+	const body = JSON.parse(String(callsFor(fetchMock, 'PUT')[0][1]?.body)) as { sponsors: Sponsor[] };
+	expect(body.sponsors[0]).toMatchObject({ name: 'Acme Architecture', href: 'https://icepanel.io/' });
+});
 
 it('closes and reopens participation without changing the published configuration state', async () => {
 	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ closed: true })));

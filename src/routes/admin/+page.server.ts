@@ -3,6 +3,7 @@ import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
 import { normalizeSurveyOptions } from '../../lib/survey/model';
 import { ensureCategories, listCategories } from '../../lib/server/categories';
+import { normalizeSponsors } from '../../lib/sponsors';
 import { defaultSurveyId, publishedQuestionStatus, publishedSurveyStatuses } from '../../lib/server/admin-documents';
 
 export const prerender = false;
@@ -60,6 +61,7 @@ export const load: PageServerLoad = async () => {
 			surveyPublished: Boolean(survey && (survey.status === 'closed' || publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number]))),
 			surveyClosed: survey?.status === 'closed',
 			expectedLaunchDate: typeof survey?.expectedLaunchDate === 'string' ? survey.expectedLaunchDate : survey?.expectedLaunchDate instanceof Date ? survey.expectedLaunchDate.toISOString().slice(0, 10) : '',
+			sponsors: normalizeSponsors(survey?.sponsors),
 			publishedQuestions: publishedQuestionDocuments.map((question) => ({
 				id: String(question.id), category: String(question.category ?? ''), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),

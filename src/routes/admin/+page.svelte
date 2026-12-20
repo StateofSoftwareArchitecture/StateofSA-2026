@@ -79,8 +79,9 @@ import {
 	type SurveyOption,
 	type SurveyQuestion
 } from '../../lib/survey/model';
+import type { Sponsor } from '../../lib/sponsors';
 
-	type View = 'overview' | 'users' | 'questions' | 'categories' | 'answers' | 'results';
+	type View = 'overview' | 'users' | 'questions' | 'categories' | 'answers' | 'sponsors' | 'results';
 	type QuestionStatus = 'draft' | 'published' | 'retired';
 	type AdminQuestion = SurveyQuestion & { status: QuestionStatus };
 	type RuleEffect = 'display' | 'skip';
@@ -95,6 +96,7 @@ import {
 		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: AdminQuestion[];
+		sponsors: Sponsor[];
 	};
 	type ImportRow = { id?: string; category?: string; type?: string; prompt?: string; required?: string; options?: string; max?: string };
 	class CategoryRequestError extends Error {
@@ -130,6 +132,7 @@ import {
 		{ id: 'questions', label: t.navQuestions },
 		{ id: 'categories', label: t.navCategories },
 		{ id: 'answers', label: t.navAnswers },
+		{ id: 'sponsors', label: t.navSponsors },
 		{ id: 'results', label: t.navResults }
 	];
 
@@ -163,6 +166,7 @@ import {
 		questions: t.questionsTitle,
 		categories: t.categoriesTitle,
 		answers: t.answersTitle,
+		sponsors: t.sponsorsTitle,
 		results: t.resultsTitle
 	}[activeView]);
 	const sectionDescription = $derived({
@@ -171,6 +175,7 @@ import {
 		questions: t.questionsDescription,
 		categories: t.categoriesDescription,
 		answers: t.answersDescription,
+		sponsors: t.sponsorsDescription,
 		results: t.resultsDescription
 	}[activeView]);
 	const activeQuestions = $derived(adminState.questions.filter((question) => question.status !== 'retired'));
@@ -1048,6 +1053,26 @@ import {
 		persist();
 	}
 
+	function addSponsor() {
+		if (adminState.locked) return;
+		adminState.sponsors = [...adminState.sponsors, {
+			id: `sponsor-${Date.now()}`,
+			name: '',
+			href: 'https://',
+			imageAlt: ''
+		}];
+	}
+
+	function removeSponsor(id: string) {
+		if (adminState.locked) return;
+		adminState.sponsors = adminState.sponsors.filter((sponsor) => sponsor.id !== id);
+	}
+
+	function saveSponsors() {
+		if (adminState.locked) return;
+		persist();
+	}
+
 	function exportQuestionsCsv() {
 		const rows = questionsToExportRows(adminState.questions, categories);
 		const csv = Papa.unparse(rows, { columns: questionCsvColumns as string[] });
@@ -1380,6 +1405,25 @@ import {
 							</tbody>
 						</table>
 					</div>
+				</section>
+
+			{:else if activeView === 'sponsors'}
+				<section class="panel data-panel sponsor-editor-panel">
+					<div class="table-toolbar"><span class="record-count">{adminState.sponsors.length} sponsors</span><button class="action-button secondary-action" type="button" disabled={adminState.locked} onclick={addSponsor}><Plus size={15} aria-hidden="true" />Add sponsor</button></div>
+					<div class="sponsor-editor-list">
+						{#each adminState.sponsors as sponsor, index (sponsor.id)}
+							<div class="sponsor-editor-row">
+								<label for={`sponsor-name-${index}`}>Sponsor name {index + 1}<input id={`sponsor-name-${index}`} bind:value={sponsor.name} disabled={adminState.locked} /></label>
+								<label for={`sponsor-href-${index}`}>Sponsor link<input id={`sponsor-href-${index}`} type="url" bind:value={sponsor.href} disabled={adminState.locked} /></label>
+								<label for={`sponsor-image-${index}`}>Logo URL<input id={`sponsor-image-${index}`} type="url" bind:value={sponsor.imageUrl} disabled={adminState.locked} /></label>
+								<label for={`sponsor-alt-${index}`}>Logo alt text<input id={`sponsor-alt-${index}`} bind:value={sponsor.imageAlt} disabled={adminState.locked} /></label>
+								<button class="text-action danger-action" type="button" disabled={adminState.locked} onclick={() => removeSponsor(sponsor.id)}><X size={14} aria-hidden="true" />Remove sponsor</button>
+							</div>
+						{:else}
+							<div class="empty-state"><p>No sponsors configured.</p></div>
+						{/each}
+					</div>
+					<div class="editor-actions"><button class="action-button primary-action" type="button" disabled={adminState.locked || busy.isBusy('sponsors')} aria-busy={busy.isBusy('sponsors')} onclick={() => withBusy('sponsors', saveSponsors)}>{busy.isBusy('sponsors') ? t.saving : 'Save sponsors'}</button></div>
 				</section>
 
 			{:else if activeView === 'questions'}

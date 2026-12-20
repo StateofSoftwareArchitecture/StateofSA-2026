@@ -392,3 +392,25 @@ it('shows the configured maximum in a one-sided numeric range error', async () =
 
 	expect(screen.getByText('Enter a number no greater than 100.')).toBeTruthy();
 });
+
+it('shows configured sponsors after an authenticated participant submits', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ submitted: true }), { status: 200 }))));
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [{ id: 'optional', category: 'Only category', type: 'shortText', prompt: 'Optional question', required: false, page: 0 }],
+			categories: [{ id: 'only-category', name: 'Only category', skippable: false }],
+			isAuthenticated: true,
+			sponsors: [{ id: 'custom', name: 'Custom sponsor', href: 'https://example.com/', imageAlt: 'Custom sponsor' }]
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /start the survey/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /submit response/i }));
+
+	expect(await screen.findByText('Supported by')).toBeTruthy();
+	expect(screen.getByRole('link', { name: 'Custom sponsor' }).getAttribute('href')).toBe('https://example.com/');
+});

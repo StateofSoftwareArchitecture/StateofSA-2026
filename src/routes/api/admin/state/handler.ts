@@ -9,6 +9,7 @@ import type { SurveyLaunchNotificationPort } from '../../../../lib/email/ports/s
 import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
 import { acquireCategoryWriters, canonicalizeCategoryReferences, listCategories, releaseCategoryWriters } from '../../../../lib/server/categories';
 import type { SurveyQuestion } from '../../../../lib/survey/model';
+import { normalizeSponsors, parseSponsors } from '../../../../lib/sponsors';
 
 export function createPutHandler(
 	resolveLaunchNotifications: (database: Db) => SurveyLaunchNotificationPort = (database) => new SurveyLaunchNotificationAdapter(database)
@@ -19,6 +20,8 @@ export function createPutHandler(
 	const existingSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId });
 	const categories = await listCategories(database, defaultSurveyId);
 	const retiredCategory = categories.find((category) => category.system && category.name.toLowerCase() === 'retired');
+	const parsedSponsors = state.sponsors === undefined ? { sponsors: normalizeSponsors(existingSurvey?.sponsors) } : parseSponsors(state.sponsors);
+	if ('error' in parsedSponsors) return json({ saved: false, error: parsedSponsors.error }, { status: 400 });
 
 	const questions = state.questions as Array<Record<string, unknown>>;
 	const incomingPublishedQuestions = Array.isArray(state.publishedQuestions)
@@ -109,6 +112,7 @@ export function createPutHandler(
 			id: defaultSurveyId,
 			title: { EN: surveyTitle },
 			expectedLaunchDate: state.expectedLaunchDate || null,
+			sponsors: parsedSponsors.sponsors,
 			updatedAt: new Date()
 		};
 		if (!wasClosed) {

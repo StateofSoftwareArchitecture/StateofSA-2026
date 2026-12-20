@@ -6,7 +6,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import iconTile from '#lib/assets/icon logo transparency-02.png';
-	import icePanelSponsor from '#lib/assets/icepanel_logo.png';
+	import Sponsors from '#lib/components/Sponsors.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -35,12 +35,7 @@
 	</div>
 </section>
 
-<section class="sponsors" aria-labelledby="sponsors-heading">
-	<p id="sponsors-heading">Supported by</p>
-	<div class="sponsor-list">
-		<div class="sponsor-name sponsor-white-bg"><img src={icePanelSponsor} alt="Icepanel sponsorship" /></div>
-	</div>
-</section>
+<Sponsors sponsors={data.sponsors} />
 
 <section class="overview-section">
 	<div class="section-heading">

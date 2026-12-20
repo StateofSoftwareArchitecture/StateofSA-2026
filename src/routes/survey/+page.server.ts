@@ -7,6 +7,7 @@ import { listCategories } from '../../lib/server/categories';
 import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
 import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus, surveyStatuses } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
+import { normalizeSponsors } from '../../lib/sponsors';
 import { normalizeSurveyOptions, type SurveyQuestion } from '../../lib/survey/model';
 import { surveyUi } from '../../lib/locales/en';
 
@@ -71,7 +72,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		return { routeMode: 'preview' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
 			const question = toQuestion(document, categories);
 			return question ? [question] : [];
-		}), isAuthenticated: Boolean(locals.user) };
+		}), isAuthenticated: Boolean(locals.user), sponsors: normalizeSponsors(undefined) };
 	}
 
 	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
@@ -83,7 +84,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				expectedLaunchDate: '',
 				surveyClosed: true,
 				questions: [],
-				isAuthenticated: Boolean(locals.user)
+				isAuthenticated: Boolean(locals.user),
+				sponsors: normalizeSponsors(closedSurvey?.sponsors)
 			};
 		}
 		const forthcoming = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: forthcomingSurveyStatuses } });
@@ -92,7 +94,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			expectedLaunchDate: typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '',
 			surveyClosed: false,
 			questions: [],
-			isAuthenticated: Boolean(locals.user)
+			isAuthenticated: Boolean(locals.user),
+			sponsors: normalizeSponsors(forthcoming?.sponsors)
 		};
 	}
 
@@ -107,7 +110,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			expectedLaunchDate: launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''),
 			surveyClosed: false,
 			questions: [],
-			isAuthenticated: Boolean(locals.user)
+			isAuthenticated: Boolean(locals.user),
+			sponsors: normalizeSponsors((survey as Record<string, unknown>).sponsors)
 		};
 	}
 
@@ -120,5 +124,5 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return { routeMode: 'participant' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
 		const question = toQuestion(document, categories);
 		return question ? [question] : [];
-	}), isAuthenticated: Boolean(locals.user) };
+	}), isAuthenticated: Boolean(locals.user), sponsors: normalizeSponsors(surveyDocument.sponsors) };
 };

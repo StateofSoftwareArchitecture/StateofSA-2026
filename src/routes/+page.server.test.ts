@@ -15,8 +15,9 @@ describe('homepage server load', () => {
 	it('returns unavailable when the survey status lookup cannot reach MongoDB', async () => {
 		vi.mocked(getDatabase).mockRejectedValueOnce(new Error('MONGODB_URI is not configured'));
 
-		await expect(load({} as Parameters<typeof load>[0])).resolves.toEqual({
-			surveyStatus: 'unavailable'
+		await expect(load({} as Parameters<typeof load>[0])).resolves.toMatchObject({
+			surveyStatus: 'unavailable',
+			sponsors: [{ id: 'icepanel', href: 'https://icepanel.io/' }]
 		});
 	});
 
@@ -26,7 +27,10 @@ describe('homepage server load', () => {
 			collection: () => ({ findOne })
 		} as never);
 
-		await expect(load({} as Parameters<typeof load>[0])).resolves.toEqual({ surveyStatus: 'closed' });
+		await expect(load({} as Parameters<typeof load>[0])).resolves.toMatchObject({
+			surveyStatus: 'closed',
+			sponsors: [{ id: 'icepanel', href: 'https://icepanel.io/' }]
+		});
 
 		expect(findOne).toHaveBeenNthCalledWith(1, {
 			id: 'main-survey',

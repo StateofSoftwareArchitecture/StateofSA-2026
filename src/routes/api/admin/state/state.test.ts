@@ -109,6 +109,26 @@ describe('PUT /api/admin/state persistence', () => {
 		})));
 	});
 
+	it('persists validated sponsor configuration on the survey document', async () => {
+		const response = await save(adminState({
+			sponsors: [{ id: 'custom', name: 'Custom sponsor', href: 'https://example.com/', imageUrl: '/custom-logo.png', imageAlt: 'Custom sponsor' }]
+		}));
+
+		expect(response.status).toBe(200);
+		expect(documents.get('surveys')?.[0]).toMatchObject({
+			sponsors: [{ id: 'custom', name: 'Custom sponsor', href: 'https://example.com/', imageUrl: '/custom-logo.png', imageAlt: 'Custom sponsor' }]
+		});
+	});
+
+	it('rejects unsafe sponsor links before writing configuration', async () => {
+		const response = await save(adminState({
+			sponsors: [{ id: 'bad', name: 'Unsafe', href: 'javascript:alert(1)', imageAlt: 'Unsafe' }]
+		}));
+
+		expect(response.status).toBe(400);
+		expect(documents.get('surveys')).toBeUndefined();
+	});
+
 	it('assigns page numbers from category display order so the survey groups questions by category', async () => {
 		const q1 = { id: 'q-1', category: 'Roles', categoryId: 'roles-category', type: 'shortText', prompt: 'Role?', required: false, page: 99, status: 'draft' };
 		const q2 = { id: 'q-2', category: 'Context', categoryId: 'context-category', type: 'shortText', prompt: 'Context?', required: false, page: 99, status: 'draft' };

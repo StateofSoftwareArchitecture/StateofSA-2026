@@ -3,6 +3,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { Check } from '@lucide/svelte';
 	import BusyIcon from '../../lib/components/BusyIcon.svelte';
+	import Sponsors from '../../lib/components/Sponsors.svelte';
 	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
@@ -677,6 +678,7 @@
 			<div class="completion-id"><span>{t.responseStatus}</span><strong>{t.resultSaved}</strong></div>
 			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetSurvey}>{t.startOver}</button></div>
 		</section>
+		<Sponsors sponsors={data.sponsors} />
 	{/if}
 	{/if}
 </section>
