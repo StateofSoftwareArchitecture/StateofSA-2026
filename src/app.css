@@ -150,4 +150,7 @@ h1, h2, h3 { line-height: 1.02; }
 @media (max-width: 560px) {
 	.brand-logo { height:36px; }.brand { max-width:240px; }.hero h1 { font-size:54px; }.hero-content { padding:60px 20px 80px; }.hero-actions { align-items:flex-start; flex-direction:column; }.sponsors { padding:20px; }.sponsor-list { grid-template-columns:1fr 1fr; }.overview-section,.method-section,.cta-section,.findings-section,.page-hero,.participation-panel { padding-left:20px; padding-right:20px; }.overview-section,.method-section,.cta-section { padding-top:70px; padding-bottom:70px; }.findings-heading { align-items:flex-start; flex-direction:column; }.content-grid { grid-template-columns:1fr;padding:20px; }.feature-card.wide { grid-column:auto; }.participation-panel { align-items:flex-start; flex-direction:column; gap:24px; }.contact-grid { padding:20px; }.app-panel { padding:28px 20px; }.app-panel h1 { font-size:38px; }.profile-page { padding:48px 20px 72px; }.submission-list li { align-items:flex-start; flex-direction:column; }.site-footer { padding:40px 20px; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; }.auth0-button { transition: none; }.auth0-button:hover:not(:disabled) { transform: none; } }
+.busy-spin { animation: busy-spin .8s linear infinite; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+button[aria-busy='true'] { cursor: progress; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; }.auth0-button { transition: none; }.auth0-button:hover:not(:disabled) { transform: none; } .busy-spin { animation-duration: 2.4s; } }

@@ -20,7 +20,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	) return json({ error: invalidSubmissionMessage }, { status: 400 });
 
 	const database = await getDatabase();
-	const survey = await database.collection('surveys').findOne({ status: { $in: ['published', 'active'] } }, { sort: { updatedAt: -1 } });
+	const survey = await database.collection('surveys').findOne(
+		{ id: defaultSurveyId, status: { $in: ['published', 'active'] } },
+		{ sort: { updatedAt: -1 } }
+	);
 	if (!survey) return json({ error: 'Survey is not published' }, { status: 409 });
 
 	const existing = await database.collection('submissions').findOne({ surveyId: String(survey.id), accountId: locals.user.id });

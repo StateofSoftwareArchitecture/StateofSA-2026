@@ -64,6 +64,10 @@ export function setAnalyticsConsent(choice: Exclude<AnalyticsConsent, 'unknown'>
 
 	analyticsConsent = choice;
 	persistAnalyticsConsent(choice);
+
+	if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+		window.dispatchEvent(new CustomEvent('stateofsa:analytics-consent', { detail: { choice } }));
+	}
 }
 
 function emit(name: string, attributes: Record<string, string>): void {

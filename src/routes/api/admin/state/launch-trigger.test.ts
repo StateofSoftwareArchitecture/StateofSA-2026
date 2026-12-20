@@ -10,7 +10,7 @@ vi.mock('../../../../lib/server/categories', async (importOriginal) => {
 	return { ...original, listCategories: vi.fn().mockResolvedValue([]) };
 });
 
-let survey = { id: 'main-survey', status: 'draft', publicationVersion: 0 };
+let survey: Record<string, unknown> = { id: 'main-survey', status: 'draft', publicationVersion: 0 };
 
 class FakeSurveyLaunchNotificationPort implements SurveyLaunchNotificationPort {
 	readonly calls: Array<{ surveyId: string; publicationVersion: number; surveyTitle: string }> = [];
@@ -28,8 +28,9 @@ let PUT: ReturnType<typeof createPutHandler>;
 vi.mocked(getDatabase).mockImplementation(async () => ({
 	collection: (name: string) => ({
 		findOne: async () => name === 'surveys' ? survey : null,
-		updateOne: async (_filter: Record<string, unknown>, update: { $set?: Record<string, unknown> }) => {
-			if (name === 'surveys' && update.$set) survey = { ...survey, ...update.$set } as typeof survey;
+		updateOne: async (filter: Record<string, unknown>, update: { $set?: Record<string, unknown> }) => {
+			if (name === 'surveys' && filter.status !== undefined && survey.status !== filter.status) return { matchedCount: 0 };
+			if (name === 'surveys' && update.$set) survey = { ...survey, ...update.$set };
 			return { matchedCount: 1, modifiedCount: 1 };
 		}
 	})
@@ -79,6 +80,20 @@ describe('admin publication email trigger', () => {
 	it('does not send launch email while the expected launch date is in the future', async () => {
 		await save(true, '2099-01-15');
 
+		expect(launchNotifications.calls).toHaveLength(0);
+	});
+
+	it('keeps a closed survey closed and preserves its published snapshot during ordinary saves', async () => {
+		const publishedQuestions = [{ id: 'published-q', prompt: { EN: 'Published prompt' }, status: 'published' }];
+		survey = { id: 'main-survey', status: 'closed', publicationVersion: 2, publishedQuestions };
+
+		await save(false);
+
+		expect(survey).toMatchObject({
+			status: 'closed',
+			publicationVersion: 2,
+			publishedQuestions
+		});
 		expect(launchNotifications.calls).toHaveLength(0);
 	});
 

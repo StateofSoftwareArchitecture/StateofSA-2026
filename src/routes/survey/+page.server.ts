@@ -4,7 +4,7 @@ import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
 import { listCategories } from '../../lib/server/categories';
 import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
-import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus } from '../../lib/server/admin-documents';
+import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus, surveyStatuses } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
 import { normalizeSurveyOptions, type SurveyQuestion } from '../../lib/survey/model';
 
@@ -60,15 +60,26 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	if (preview) {
 		const categories = await categoriesFor(database, defaultSurveyId);
 		const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
-		return { routeMode: 'preview' as const, expectedLaunchDate: '', questions: documents.map((document) => toQuestion(document, categories)), isAuthenticated: Boolean(locals.user) };
+		return { routeMode: 'preview' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.map((document) => toQuestion(document, categories)), isAuthenticated: Boolean(locals.user) };
 	}
 
 	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
 	if (!survey) {
+		const closedSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: surveyStatuses.closed });
+		if (closedSurvey) {
+			return {
+				routeMode: 'waiting' as const,
+				expectedLaunchDate: '',
+				surveyClosed: true,
+				questions: [],
+				isAuthenticated: Boolean(locals.user)
+			};
+		}
 		const forthcoming = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: forthcomingSurveyStatuses } });
 		return {
 			routeMode: 'waiting' as const,
 			expectedLaunchDate: typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '',
+			surveyClosed: false,
 			questions: [],
 			isAuthenticated: Boolean(locals.user)
 		};
@@ -83,6 +94,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		return {
 			routeMode: 'waiting' as const,
 			expectedLaunchDate: launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''),
+			surveyClosed: false,
 			questions: [],
 			isAuthenticated: Boolean(locals.user)
 		};
@@ -94,5 +106,5 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		: await database.collection('questions').find({ surveyId: defaultSurveyId, status: publishedQuestionStatus }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
 	const documents = selectPublishedQuestionDocuments(surveyDocument, fallbackDocuments);
 	const categories = await categoriesFor(database, defaultSurveyId);
-	return { routeMode: 'participant' as const, expectedLaunchDate: '', questions: documents.map((document) => toQuestion(document, categories)), isAuthenticated: Boolean(locals.user) };
+	return { routeMode: 'participant' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.map((document) => toQuestion(document, categories)), isAuthenticated: Boolean(locals.user) };
 };

@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import { Check } from '@lucide/svelte';
+	import BusyIcon from '../../lib/components/BusyIcon.svelte';
 	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
@@ -9,6 +12,7 @@
 		clearAnswer,
 		describeAnswer,
 		detailMaxLength,
+		getNumericValidationError,
 		getVisibleQuestions,
 		normalizeMultiSelection,
 		resolvePrompt,
@@ -34,28 +38,30 @@
 	const activeSections = $derived(createSections(activeQuestions));
 	let stage = $state<Stage>('intro');
 	let currentPage = $state(0);
-	let currentQuestionIndex = $state(0);
 	let answers = $state<AnswerMap>({});
 	let participantId = $state('');
-	let optionOrders = $state<Record<string, string[]>>({});
-	let scaleOrders = $state<Record<string, number[]>>({});
 	let validationVisible = $state(false);
 	let selectionMessage = $state('');
 	let submissionError = $state(false);
+	let submitting = $state(false);
 	let scrollProgress = $state(0);
 	let questionList = $state<HTMLElement | null>(null);
 
 	const visibleQuestions = $derived(getVisibleQuestions(activeQuestions, answers));
 	const currentSection = $derived(activeSections[currentPage]);
-	const currentCategoryVisibleQuestions = $derived(
+	// A page is one whole category; conditional questions appear in place as their rules become true.
+	const currentQuestions = $derived(
 		currentSection ? visibleQuestions.filter((question) => categoryFor(question) === currentSection.categoryKey) : []
 	);
-	const currentQuestions = $derived(currentCategoryVisibleQuestions.slice(currentQuestionIndex, currentQuestionIndex + 1));
 	const currentCategoryQuestions = $derived(
 		currentSection ? activeQuestions.filter((question) => categoryFor(question) === currentSection.categoryKey) : []
 	);
 	const currentResponseQuestions = $derived(currentQuestions.filter((question) => question.type !== 'directions'));
 	const currentCategoryResponseQuestions = $derived(currentCategoryQuestions.filter((question) => question.type !== 'directions'));
+	// Skip applies to what is still open; once nothing is open, the button offers to reopen the skipped questions.
+	const currentCategoryHasOpenQuestions = $derived(
+		currentQuestions.some((question) => question.type !== 'directions' && !answers[question.id])
+	);
 	const currentCategoryHasSkippedAnswers = $derived(
 		currentCategoryResponseQuestions.some((question) => answers[question.id]?.status === 'skipped')
 	);
@@ -80,10 +86,27 @@
 		const category = question.category?.trim();
 		return category || 'Uncategorized';
 	}
+	function numericValidationMessage(question: SurveyQuestion): string | undefined {
+		if (!validationVisible || question.type !== 'numeric') return undefined;
+
+		const error = getNumericValidationError(question, answers[question.id]);
+		if (!error) return undefined;
+		if (error === 'invalid') return t.numericInvalid;
+		if (question.min !== undefined && question.max !== undefined) {
+			return t.numericRange.replace('{min}', String(question.min)).replace('{max}', String(question.max));
+		}
+		if (error === 'below-minimum' && question.min !== undefined) {
+			return t.numericMinimum.replace('{min}', String(question.min));
+		}
+		if (error === 'above-maximum' && question.max !== undefined) {
+			return t.numericMaximum.replace('{max}', String(question.max));
+		}
+		return undefined;
+	}
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
 		const sections: SurveySection[] = [];
-		const sectionByCategory = new Map<string, SurveySection>();
+		const sectionByCategory = new SvelteMap<string, SurveySection>();
 
 		for (const question of questions) {
 			const categoryKey = categoryFor(question);
@@ -107,43 +130,17 @@
 			: new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
 	}
 
-	function shuffle<T>(items: T[]): T[] {
-		const result = [...items];
-		for (let index = result.length - 1; index > 0; index -= 1) {
-			const swapIndex = Math.floor(Math.random() * (index + 1));
-			[result[index], result[swapIndex]] = [result[swapIndex], result[index]];
-		}
-		return result;
-	}
-
-	function createOptionOrders(): Record<string, string[]> {
-		const result: Record<string, string[]> = {};
-		for (const question of activeQuestions) {
-			if (!question.options || !['single', 'multi'].includes(question.type)) continue;
-			const anchored = question.options.filter((option) => option.anchor).map((option) => option.id);
-			const movable = question.options.filter((option) => !option.anchor).map((option) => option.id);
-			result[question.id] = [...shuffle(movable), ...anchored];
-		}
-		return result;
-	}
-
-	function createScaleOrders(): Record<string, number[]> {
-		const result: Record<string, number[]> = {};
-		for (const question of activeQuestions.filter((item) => item.type === 'scale')) {
-			const values = Array.from({ length: (question.max ?? 5) - (question.min ?? 1) + 1 }, (_, index) => index + (question.min ?? 1));
-			result[question.id] = Math.random() < 0.5 ? values : values.reverse();
-		}
-		return result;
+	function scaleValues(question: SurveyQuestion): number[] {
+		const min = question.min ?? 1;
+		const max = question.max ?? 5;
+		return Array.from({ length: max - min + 1 }, (_, index) => index + min);
 	}
 
 	function startSurvey() {
 		if (routeMode === 'waiting') return;
 		participantId = routeMode === 'preview' ? '' : crypto.randomUUID();
 		answers = {};
-		optionOrders = createOptionOrders();
-		scaleOrders = createScaleOrders();
 		currentPage = 0;
-		currentQuestionIndex = 0;
 		submissionError = false;
 		stage = 'survey';
 		if (routeMode === 'participant') surveyStart();
@@ -189,15 +186,20 @@
 		}
 		answers = nextAnswers;
 		validationVisible = false;
+		// Skipped questions stay editable one by one if the participant comes back to this category.
 		if (currentPage < activeSections.length - 1) {
 			currentPage += 1;
-			currentQuestionIndex = 0;
 			scrollProgress = 0;
 			window.scrollTo({ top: 0, behavior: 'smooth' });
 			return;
 		}
 		stage = 'review';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	function answerQuestion(questionId: string) {
+		answers = clearAnswer(activeQuestions, answers, questionId);
+		validationVisible = false;
 	}
 
 	function answerCurrentCategory() {
@@ -220,12 +222,6 @@
 
 	function selected(question: SurveyQuestion, option: SurveyOption): boolean {
 		return selectedValues(question).includes(option.id);
-	}
-
-	function orderedOptions(question: SurveyQuestion): SurveyOption[] {
-		const order = optionOrders[question.id];
-		if (!order) return question.options ?? [];
-		return order.map((id) => question.options?.find((option) => option.id === id)).filter((option): option is SurveyOption => Boolean(option));
 	}
 
 	function toggleMulti(question: SurveyQuestion, option: SurveyOption, checked: boolean) {
@@ -285,11 +281,7 @@
 	function sectionIndexForQuestion(questionId: string): number {
 		const question = activeQuestions.find((item) => item.id === questionId);
 		if (!question) return 0;
-		const index = activeSections.findIndex((section) => section.categoryKey === categoryFor(question));
-		if (index < 0) return 0;
-		const visibleCategoryQuestions = visibleQuestions.filter((item) => categoryFor(item) === categoryFor(question));
-		currentQuestionIndex = Math.max(0, visibleCategoryQuestions.findIndex((item) => item.id === questionId));
-		return index;
+		return Math.max(0, activeSections.findIndex((section) => section.categoryKey === categoryFor(question)));
 	}
 
 	function advance() {
@@ -305,16 +297,8 @@
 			window.scrollTo({ top: 0, behavior: 'smooth' });
 			return;
 		}
-		if (currentQuestionIndex < currentCategoryVisibleQuestions.length - 1) {
-			currentQuestionIndex += 1;
-			validationVisible = false;
-			scrollProgress = 0;
-			window.scrollTo({ top: 0, behavior: 'smooth' });
-			return;
-		}
 		if (currentPage < activeSections.length - 1) {
 			currentPage += 1;
-			currentQuestionIndex = 0;
 			validationVisible = false;
 			scrollProgress = 0;
 			window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -324,6 +308,7 @@
 		if (allInvalid.length) {
 			currentPage = sectionIndexForQuestion(allInvalid[0]);
 			validationVisible = true;
+			focusQuestion(allInvalid[0]);
 			return;
 		}
 		stage = 'review';
@@ -332,19 +317,11 @@
 
 	function goBack() {
 		persistCurrentPage();
-		if (currentQuestionIndex > 0) {
-			currentQuestionIndex -= 1;
-			validationVisible = false;
-			scrollProgress = 0;
-			window.scrollTo({ top: 0, behavior: 'smooth' });
-			return;
-		}
 		if (currentPage === 0) {
 			stage = 'intro';
 			return;
 		}
 		currentPage -= 1;
-		currentQuestionIndex = Math.max(0, visibleQuestions.filter((question) => categoryFor(question) === activeSections[currentPage]?.categoryKey).length - 1);
 		validationVisible = false;
 		scrollProgress = 0;
 		window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -353,27 +330,34 @@
 	function editSection(index: number) {
 		if (activeSections.length === 0) return;
 		currentPage = Math.max(0, Math.min(index, activeSections.length - 1));
-		currentQuestionIndex = 0;
 		validationVisible = false;
 		stage = 'survey';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	async function submitSurvey() {
-		if (routeMode === 'preview') return;
+		if (routeMode === 'preview' || submitting) return;
 		const invalid = validatePage(visibleQuestions, answers);
 		if (invalid.length) {
 			currentPage = sectionIndexForQuestion(invalid[0]);
 			stage = 'survey';
 			validationVisible = true;
+			focusQuestion(invalid[0]);
 			return;
 		}
 		if (routeMode === 'participant') {
 			if (!data.isAuthenticated) return;
-			const submitted = await submitParticipantResponse(fetch, {
-				participantRandomId: participantId,
-				responses: answers
-			});
+			submitting = true;
+			submissionError = false;
+			let submitted = false;
+			try {
+				submitted = await submitParticipantResponse(fetch, {
+					participantRandomId: participantId,
+					responses: answers
+				});
+			} finally {
+				submitting = false;
+			}
 			if (!submitted) {
 				submissionError = true;
 				return;
@@ -387,10 +371,7 @@
 	function resetSurvey() {
 		answers = {};
 		participantId = '';
-		optionOrders = {};
-		scaleOrders = {};
 		currentPage = 0;
-		currentQuestionIndex = 0;
 		stage = 'intro';
 		submissionError = false;
 		validationVisible = false;
@@ -475,9 +456,9 @@
 	{#if routeMode === 'waiting'}
 		<section class="waiting-screen" aria-labelledby="waiting-title">
 			<p class="eyebrow">{t.waitEyebrow}</p>
-			<h1 id="waiting-title">{t.waitTitle}</h1>
-			<p class="waiting-summary">{t.waitSummary}</p>
-			<div class="launch-date-block"><span>{t.expectedLaunchDateLabel}</span><strong><time datetime={expectedLaunchDate || undefined}>{formattedLaunchDate()}</time></strong></div>
+			<h1 id="waiting-title">{data.surveyClosed ? t.closedTitle : t.waitTitle}</h1>
+			<p class="waiting-summary">{data.surveyClosed ? t.closedSummary : t.waitSummary}</p>
+			{#if !data.surveyClosed}<div class="launch-date-block"><span>{t.expectedLaunchDateLabel}</span><strong><time datetime={expectedLaunchDate || undefined}>{formattedLaunchDate()}</time></strong></div>{/if}
 			<a class="button secondary" href="/">{t.returnToPublicSite}</a>
 		</section>
 	{:else}
@@ -524,6 +505,16 @@
 					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
 					<h1>{currentSection?.title ?? ''}</h1>
 					<p>{t.questionCount.replace('{count}', String(currentSectionProgress?.total ?? currentSection?.total ?? 0))}</p>
+					{#if currentSection && categoryIsSkippable()}
+						<div class="category-skip">
+							{#if currentCategoryHasSkippedAnswers}<p class="skipped-notice" role="status">{t.skipStatus}</p>{/if}
+							{#if currentCategoryHasOpenQuestions || !currentCategoryHasSkippedAnswers}
+								<button class="category-skip-button" type="button" onclick={skipCurrentCategory}>{t.categorySkip}</button>
+							{:else}
+								<button class="category-skip-button" type="button" onclick={answerCurrentCategory}>{t.categoryUnskip}</button>
+							{/if}
+						</div>
+					{/if}
 				</div>
 				{#if invalidIds.length > 0}
 					<div class="validation-summary" role="alert" aria-live="assertive">
@@ -541,16 +532,15 @@
 									{#if question.description}<p>{question.description}</p>{/if}
 								</div>
 								<span class={['requirement-tag', { 'required-tag': question.required }]}>{question.required ? t.required : question.type === 'directions' ? t.directionsLabel : t.optional}</span>
-								{#if currentSection && categoryIsSkippable()}<button class="category-skip-button" type="button" onclick={currentCategoryHasSkippedAnswers ? answerCurrentCategory : skipCurrentCategory}>{currentCategoryHasSkippedAnswers ? t.categoryUnskip : t.categorySkip}</button>{/if}
 							</div>
 
 							{#if answers[question.id]?.status === 'skipped'}
-								<div class="skipped-notice" role="status">{t.skipStatus}</div>
+								<div class="skipped-notice skipped-question"><span>{t.statusSkipped}</span><button class="category-skip-button" type="button" onclick={() => answerQuestion(question.id)}>{t.questionUnskip}</button></div>
 							{:else if question.type === 'directions'}
 								<div class="directions-box"><span aria-hidden="true">i</span><p>{question.description}</p></div>
 							{:else if question.type === 'single'}
 								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}. {t.choiceHint}</legend>
-									{#each orderedOptions(question) as option (option.id)}
+									{#each question.options ?? [] as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
 											<span class="custom-radio"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">↗</span>
@@ -570,7 +560,7 @@
 							{:else if question.type === 'multi'}
 								<p class="control-hint">{t.multiHint.replace('{max}', String(question.max ?? 99))}</p>
 								<fieldset class="choice-list"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
-									{#each orderedOptions(question) as option (option.id)}
+									{#each question.options ?? [] as option (option.id)}
 										<label class="choice-row" for={`${question.id}-${option.id}`}>
 											<input id={`${question.id}-${option.id}`} type="checkbox" checked={selected(question, option)} onchange={(event) => toggleMulti(question, option, event.currentTarget.checked)} />
 											<span class="custom-check" aria-hidden="true"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">+</span>
@@ -585,11 +575,11 @@
 								<p class="control-hint">{t.scaleHint.replace('{min}', String(question.min ?? 1)).replace('{max}', String(question.max ?? 5))}</p>
 								<fieldset class="scale-fieldset"><legend class="sr-only">{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</legend>
 									<div class="scale-labels">
-										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.maxLabel : question.minLabel}</span>
-										<span>{(scaleOrders[question.id]?.[0] ?? question.min ?? 1) > (question.min ?? 1) ? question.minLabel : question.maxLabel}</span>
+										<span>{question.minLabel}</span>
+										<span>{question.maxLabel}</span>
 									</div>
 									<div class="scale-options">
-										{#each scaleOrders[question.id] ?? [1, 2, 3, 4, 5] as value (value)}
+										{#each scaleValues(question) as value (value)}
 											<label class="scale-choice" for={`${question.id}-${value}`}><input id={`${question.id}-${value}`} type="radio" name={question.id} value={value} checked={String(answers[question.id]?.value) === String(value)} onchange={() => updateAnswer(question.id, { status: 'answered', value: String(value) })} /><span>{value}</span></label>
 										{/each}
 									</div>
@@ -622,8 +612,10 @@
 									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
 								</div>
 							{:else if question.type === 'numeric'}
+								{@const numericError = numericValidationMessage(question)}
 								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
-								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
+								<input class="text-input number-input" id={question.id} type="number" min={question.min} max={question.max} step="1" placeholder={t.numericPlaceholder} value={String(answers[question.id]?.value ?? '')} aria-invalid={numericError ? 'true' : undefined} aria-describedby={numericError ? `${question.id}-numeric-error` : undefined} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
+								{#if numericError}<p id={`${question.id}-numeric-error`} class="inline-message" role="alert">{numericError}</p>{/if}
 							{:else}
 								<label class="sr-only" for={question.id}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</label>
 								<input class="text-input" id={question.id} type="text" maxlength={question.maxLength} placeholder={t.textPlaceholder} value={String(answers[question.id]?.value ?? '')} oninput={(event) => updateAnswer(question.id, { status: 'answered', value: event.currentTarget.value })} />
@@ -662,7 +654,7 @@
 				</section>
 			{/each}
 			{#if submissionError}<div class="validation-summary" role="alert">{t.submissionFailure}</div>{/if}
-			<div class="review-actions"><button class="quiet-button" type="button" onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" onclick={submitSurvey}>{t.submitResponse} <span aria-hidden="true">→</span></button>{/if}</div>
+			<div class="review-actions"><button class="quiet-button" type="button" disabled={submitting} onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" disabled={submitting} aria-busy={submitting} onclick={submitSurvey}>{#if submitting}<BusyIcon busy={true} icon={Check} />{t.submittingResponse}{:else}{t.submitResponse} <span aria-hidden="true">→</span>{/if}</button>{/if}</div>
 			<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
 		</section>
 	{:else}
@@ -693,7 +685,7 @@
 	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover, .category-skip-button:hover { color: #66fcf1; }.category-skip-button { background: none; border: 1px solid rgba(197,198,199,.3); color: #c5c6c7; cursor: pointer; font-size: 11px; padding: 9px 12px; }.survey-intro .button { min-width: 210px; }
 	.survey-progress-header { max-width: 1180px; margin: 0 auto; padding: 32px 0 24px; border-bottom: 1px solid rgba(197,198,199,.16); }.progress-copy { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }.progress-copy strong { color: #66fcf1; font-size: 13px; }.overall-progress { height: 3px; background: rgba(197,198,199,.18); margin: 12px 0 28px; }.overall-progress span { height: 100%; background: #66fcf1; display: block; transition: width .2s ease; }
 	.section-progress { display: flex; flex-wrap: wrap; gap: 12px 28px; }.section-step { display: flex; flex: 1 1 220px; min-width: 180px; align-items: center; gap: 12px; opacity: .48; }.section-step.active, .section-step.complete { opacity: 1; }.step-number { color: #66fcf1; font-size: 11px; }.section-step strong, .section-step small { display: block; }.section-step strong { color: #fff; font-size: 13px; }.section-step small { font-size: 10px; }
-	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:last-child { margin: 0; }.question-list { display: grid; gap: 18px; }
+	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:nth-of-type(2) { margin: 0; }.category-skip { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }.category-skip .skipped-notice { margin: 0; }.skipped-question { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }.question-list { display: grid; gap: 18px; }
 	.question-card { background: #1f2833; border: 1px solid rgba(197,198,199,.15); padding: clamp(22px, 4vw, 38px); scroll-margin-top: 28px; }.question-card.invalid { border-color: #ef9b8d; }.question-card.skipped { border-style: dashed; }.question-card:focus { outline: 2px solid #66fcf1; outline-offset: 3px; }
 	.question-card-head { display: grid; grid-template-columns: 42px minmax(0,1fr) auto auto; gap: 16px; align-items: start; }.question-number { color: #66fcf1; font-size: 12px; padding-top: 4px; }.question-heading h2 { color: #fff; font-size: clamp(19px, 2vw, 25px); margin: 6px 0 10px; line-height: 1.2; letter-spacing: 0; }.question-heading p { font-size: 13px; margin: 0; max-width: 680px; }.question-tags { display: flex; flex-wrap: wrap; gap: 8px; }.question-tags span { color: #66fcf1; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; }.question-tags span + span { color: #c5c6c7; }.requirement-tag { border: 1px solid rgba(197,198,199,.24); padding: 4px 7px; color: #c5c6c7; white-space: nowrap; text-transform: uppercase; font-size: 9px; letter-spacing: .1em; }.requirement-tag.required-tag { color: #66fcf1; border-color: rgba(102,252,241,.35); }
 	.choice-list, .familiarity-list, .scale-fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }.choice-row { min-height: 56px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid rgba(197,198,199,.16); cursor: pointer; margin-top: 8px; position: relative; }.choice-row:hover { border-color: #45a29e; background: rgba(69,162,158,.08); }.choice-row input, .scale-choice input, .sub-answer input { position: absolute; opacity: 0; }.custom-radio, .custom-check { width: 18px; height: 18px; border: 1px solid #c5c6c7; flex: 0 0 auto; display: grid; place-items: center; }.custom-radio { border-radius: 50%; }.choice-row input:checked + .custom-radio { border-color: #66fcf1; }.choice-row input:checked + .custom-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #66fcf1; }.choice-row input:checked + .custom-check { border-color: #66fcf1; background: #66fcf1; }.choice-row input:checked + .custom-check::after { content: '✓'; color: #0b0c10; font-size: 12px; font-weight: 900; }.choice-row input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 4px; }.choice-indicator { color: #66fcf1; margin-left: auto; opacity: 0; }.choice-row:hover .choice-indicator, .choice-row input:checked ~ .choice-indicator { opacity: 1; }

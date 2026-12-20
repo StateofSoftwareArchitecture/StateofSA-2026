@@ -31,6 +31,7 @@ type PageDataFixture = {
 		answers: never[];
 		locked: boolean;
 		surveyPublished: boolean;
+		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: Question[];
 	};
@@ -66,10 +67,17 @@ function pageData(input: { categories?: Category[]; questions?: Question[]; publ
 			answers: [],
 			locked: false,
 			surveyPublished: false,
+			surveyClosed: false,
 			expectedLaunchDate: '',
 			publishedQuestions: input.publishedQuestions ?? []
 		}
 	};
+}
+
+function publishedSurvey(live: Question[], published: Question[]): PageDataFixture {
+	const data = pageData({ categories: [uncategorized, category('practice', 'Practice', 1)], questions: live, publishedQuestions: published });
+	data.adminState.surveyPublished = true;
+	return data;
 }
 
 function response(body?: unknown, status = 200): Response {
@@ -89,6 +97,24 @@ function callsFor(fetchMock: FetchMock, method: string) {
 		return method === 'GET' ? !requestMethod || requestMethod === 'GET' : requestMethod === method;
 	});
 }
+
+it('closes and reopens participation without changing the published configuration state', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ closed: true })));
+	vi.stubGlobal('fetch', fetchMock);
+	const data = publishedSurvey([], []);
+	renderAdmin(data);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Close participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[0][1]?.body))).toEqual({ closed: true });
+	expect(screen.getByText('Published · Closed')).toBeTruthy();
+
+	fetchMock.mockResolvedValue(response({ closed: false }));
+	await fireEvent.click(screen.getByRole('button', { name: 'Reopen participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(2));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[1][1]?.body))).toEqual({ closed: false });
+	expect(screen.getByText('Published')).toBeTruthy();
+});
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -299,6 +325,81 @@ afterEach(() => {
 		expect(screen.getAllByRole('button', { name: /migrated prompt/ })[0]).toBeTruthy();
 	});
 
+	it('lets an administrator unlock the configuration after locking it', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response({ saved: true })));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		const lockToggle = screen.getByRole('button', { name: 'Unlocked' });
+
+		await fireEvent.click(lockToggle);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Locked' }).getAttribute('aria-pressed')).toBe('true'));
+		expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(false);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Locked' }));
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Unlocked' }).getAttribute('aria-pressed')).toBe('false'));
+		const saves = callsFor(fetchMock, 'PUT').map(([, init]) => JSON.parse(String(init?.body)).locked);
+		expect(saves).toEqual([true, false]);
+	});
+
+	it('marks each question as live, edited or new against the published survey and counts what is pending', async () => {
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response())));
+		const same = { ...question('same', 'Practice', 'practice'), status: 'published' as never };
+		const edited = { ...question('edited', 'Practice', 'practice'), prompt: 'A new prompt', status: 'published' as never };
+		const added = question('added', 'Practice', 'practice');
+		renderAdmin(publishedSurvey([same, edited, added], [same, { ...edited, prompt: 'The old prompt' }]));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const badgeFor = (id: string) => screen.getByText(`${id} prompt`, { exact: false }).closest('.question-admin-row')?.querySelector('.question-status')?.textContent?.trim();
+		expect(badgeFor('same')).toBe('Live');
+		expect(badgeFor('added')).toBe('New');
+		expect(screen.getByText('A new prompt').closest('.question-admin-row')?.querySelector('.question-status')?.textContent?.trim()).toBe('Edited');
+		expect(screen.getByText('A new prompt').closest('.question-admin-row')?.querySelector('.question-status')?.getAttribute('title')).toContain('question text');
+		expect(screen.getByText(/2 unpublished changes/)).toBeTruthy();
+
+		await fireEvent.change(document.querySelector('select#question-publication') as HTMLSelectElement, { target: { value: 'pending' } });
+		expect(screen.queryByText('same prompt')).toBeNull();
+		expect(screen.getByText('added prompt')).toBeTruthy();
+	});
+
+	it('says nothing is live yet before the survey is published, and has nothing to publish once it matches', async () => {
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response())));
+		const draftSurvey = pageData({ categories: [uncategorized, category('practice', 'Practice', 1)], questions: [question('q1', 'Practice', 'practice')] });
+		const view = renderAdmin(draftSurvey);
+
+		expect(screen.getByText(/The survey is not published/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		expect(document.querySelector('.question-admin-row .question-status')?.textContent?.trim()).toBe('Draft');
+		view.unmount();
+
+		const live = { ...question('q1', 'Practice', 'practice'), status: 'published' as never };
+		renderAdmin(publishedSurvey([live], [live]));
+		expect(screen.getByText(/matches this configuration/)).toBeTruthy();
+		expect((screen.getByRole('button', { name: 'Nothing to publish' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('shows a loading state on a button until its database save finishes', async () => {
+		const save = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL) => String(input) === '/api/admin/state' ? save.promise : Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		await fireEvent.click(screen.getAllByRole('button', { name: 'New question' })[0]);
+
+		const busyButtons = await screen.findAllByRole('button', { name: 'Saving…' });
+		for (const busyButton of busyButtons) {
+			expect(busyButton.getAttribute('aria-busy')).toBe('true');
+			expect((busyButton as HTMLButtonElement).disabled).toBe(true);
+		}
+		expect(screen.getByText('Saving to the database…')).toBeTruthy();
+
+		save.resolve(response({ saved: true }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull());
+		expect(screen.queryByText('Saving to the database…')).toBeNull();
+		expect(screen.getAllByRole('button', { name: 'New question' })[0].getAttribute('aria-busy')).not.toBe('true');
+	});
+
 	it('blocks category deletion when a published snapshot references it', async () => {
 		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
 		vi.stubGlobal('fetch', fetchMock);
@@ -313,7 +414,7 @@ afterEach(() => {
 		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
 
 		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
-		expect(screen.getByRole('status').textContent).toContain('Categories with questions cannot be deleted.');
+		expect(screen.getByRole('status').textContent).toContain('Publish survey updates to refresh it');
 	});
 
 	it('registers the sample category before persisting sample questions', async () => {

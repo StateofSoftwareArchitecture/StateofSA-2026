@@ -55,7 +55,8 @@ export const load: PageServerLoad = async () => {
 				active: answer.active !== false, usedBy: (answer.usedByQuestionIds as string[] | undefined) ?? []
 			})),
 			locked: Boolean(lock?.locked),
-			surveyPublished: Boolean(survey && publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number])),
+			surveyPublished: Boolean(survey && (survey.status === 'closed' || publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number]))),
+			surveyClosed: survey?.status === 'closed',
 			expectedLaunchDate: typeof survey?.expectedLaunchDate === 'string' ? survey.expectedLaunchDate : survey?.expectedLaunchDate instanceof Date ? survey.expectedLaunchDate.toISOString().slice(0, 10) : '',
 			publishedQuestions: publishedQuestionDocuments.map((question) => ({
 				id: String(question.id), category: String(question.category ?? ''), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
