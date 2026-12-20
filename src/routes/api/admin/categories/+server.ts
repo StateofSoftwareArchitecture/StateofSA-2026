@@ -44,14 +44,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	try {
 		const database = await getDatabase();
 		await ensureCategories(database, defaultSurveyId);
-		let body: { name?: unknown } | null;
+		let body: { name?: unknown; skippable?: unknown } | null;
 		try {
-			body = (await request.json()) as { name?: unknown } | null;
+			body = (await request.json()) as { name?: unknown; skippable?: unknown } | null;
 		} catch {
 			return invalidPayload();
 		}
 		const category = await createCategory(database, {
 			name: body?.name,
+			...(body?.skippable === undefined ? {} : { skippable: body.skippable }),
 			surveyId: defaultSurveyId
 		});
 		return json({ category }, { status: 201 });
