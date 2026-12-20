@@ -301,10 +301,7 @@ describe('piped prompts', () => {
 const questions: SurveyQuestion[] = [
 	{ id: 'role', category: 'Context', type: 'single', prompt: 'Role', required: true, options: [{ id: 'team', label: 'Team' }, { id: 'hybrid', label: 'Hybrid' }] },
 	{ id: 'challenge', category: 'Practice', type: 'shortText', prompt: 'Challenge', required: true, maxLength: 80, showWhen: { questionId: 'role', optionId: 'hybrid' } },
-	{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true, options: [
-		{ id: 'never', label: 'Never heard of it', subOptions: [{ id: 'interested', label: 'Interested' }, { id: 'not-interested', label: 'Not interested' }] },
-		{ id: 'used', label: 'Used it', subOptions: [{ id: 'positive', label: 'Positive experience' }, { id: 'negative', label: 'Negative experience' }] }
-	] }
+	{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true }
 ];
 
 describe('survey model', () => {
@@ -462,12 +459,43 @@ describe('survey model', () => {
 		expect(clearAnswer(questions, answers, 'role')).toEqual({});
 	});
 
-	it('keeps familiarity sub-answers paired with their parent answer', () => {
-		const next = applyAnswer(questions, {}, 'familiarity', { status: 'answered', value: 'never', subValue: 'interested' });
-		expect(next.familiarity).toMatchObject({ status: 'answered', value: 'never', subValue: 'interested' });
+	it('accepts each built-in familiarity answer without configured options', () => {
+		for (const value of ['never-heard', 'heard', 'used']) {
+			expect(validatePage([questions[2]!], { familiarity: { status: 'answered', value } })).toEqual([]);
+		}
 	});
 
-	it('does not retain a familiarity sub-answer that belongs to another parent', () => {
+	it('can use a built-in familiarity answer to show a conditional question', () => {
+		const familiarity = questions[2]!;
+		const followUp: SurveyQuestion = {
+			id: 'familiarity-follow-up',
+			category: 'Outlook',
+			type: 'shortText',
+			prompt: 'Follow-up',
+			showWhen: { mode: 'all', conditions: [{ questionId: 'familiarity', operator: 'selected', optionId: 'never-heard' }] }
+		};
+
+		expect(getVisibleQuestions([familiarity, followUp], {
+			familiarity: { status: 'answered', value: 'never-heard' }
+		}).map((question) => question.id)).toEqual(['familiarity', 'familiarity-follow-up']);
+	});
+
+	it('keeps familiarity follow-ups paired with their fixed parent answer', () => {
+		for (const [value, subValue] of [
+			['never-heard', 'not-interested'],
+			['never-heard', 'interested'],
+			['heard', 'not-interested'],
+			['heard', 'interested'],
+			['used', 'positive'],
+			['used', 'negative']
+		]) {
+			const answers = applyAnswer(questions, {}, 'familiarity', { status: 'answered', value, subValue });
+			expect(answers.familiarity).toMatchObject({ status: 'answered', value, subValue });
+			expect(validatePage([questions[2]!], answers)).toEqual([]);
+		}
+	});
+
+	it('drops a familiarity follow-up that does not belong to its fixed parent answer', () => {
 		const next = applyAnswer(questions, {}, 'familiarity', { status: 'answered', value: 'used', subValue: 'interested' });
 		expect(next.familiarity).toEqual({ status: 'answered', value: 'used', subValue: undefined });
 	});

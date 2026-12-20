@@ -2,6 +2,22 @@ import { currencyAnswerLabel, isCurrencyAmount, isCurrencyCode, normalizeCurrenc
 
 export type QuestionType = 'directions' | 'scale' | 'multi' | 'single' | 'essay' | 'shortText' | 'numeric' | 'familiarity' | 'dropdown' | 'currency';
 
+export const familiarityChoices: readonly { id: string; subOptionIds: readonly string[] }[] = [
+	{ id: 'never-heard', subOptionIds: ['not-interested', 'interested'] },
+	{ id: 'heard', subOptionIds: ['not-interested', 'interested'] },
+	{ id: 'used', subOptionIds: ['positive', 'negative'] }
+];
+
+const familiarityLabels: Record<string, string> = {
+	'never-heard': 'Never heard of it',
+	heard: 'Heard of it',
+	used: 'Used it',
+	'not-interested': 'Not interested',
+	interested: 'Interested',
+	positive: 'Positive experience',
+	negative: 'Negative experience'
+};
+
 export interface SurveyOption {
 	id: string;
 	label: string;
@@ -11,6 +27,46 @@ export interface SurveyOption {
 	hasDetail?: boolean;
 	subOptions?: SurveyOption[];
 }
+
+export type FamiliarityLabels = {
+	neverHeard: string;
+	heard: string;
+	used: string;
+	notInterested: string;
+	interested: string;
+	positive: string;
+	negative: string;
+};
+
+export function getFamiliarityOptions(labels: FamiliarityLabels): SurveyOption[] {
+	return [
+		{
+			id: familiarityChoices[0].id,
+			label: labels.neverHeard,
+			subOptions: [
+				{ id: familiarityChoices[0].subOptionIds[0], label: labels.notInterested },
+				{ id: familiarityChoices[0].subOptionIds[1], label: labels.interested }
+			]
+		},
+		{
+			id: familiarityChoices[1].id,
+			label: labels.heard,
+			subOptions: [
+				{ id: familiarityChoices[1].subOptionIds[0], label: labels.notInterested },
+				{ id: familiarityChoices[1].subOptionIds[1], label: labels.interested }
+			]
+		},
+		{
+			id: familiarityChoices[2].id,
+			label: labels.used,
+			subOptions: [
+				{ id: familiarityChoices[2].subOptionIds[0], label: labels.positive },
+				{ id: familiarityChoices[2].subOptionIds[1], label: labels.negative }
+			]
+		}
+	];
+}
+
 export function normalizeSurveyOptions(value: unknown): SurveyOption[] {
 	if (!Array.isArray(value)) return [];
 	return value.map((option, index) => {
@@ -49,6 +105,8 @@ export interface SurveyQuestion {
 	id: string;
 	category: string;
 	categoryId?: string;
+	retiredFromCategoryId?: string;
+	retiredFromCategory?: string;
 	type: QuestionType;
 	prompt: string;
 	description?: string;
@@ -295,8 +353,8 @@ export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answe
 		return { status: 'answered', value, detail: detailFor(question, value, answer.detail) };
 	}
 	if (question.type === 'familiarity' && answer.subValue) {
-		const parent = question.options?.find((option) => option.id === answer.value);
-		const validSubAnswer = parent?.subOptions?.some((option) => option.id === answer.subValue);
+		const parent = familiarityChoices.find((option) => option.id === answer.value);
+		const validSubAnswer = parent?.subOptionIds.includes(answer.subValue);
 		return {
 			status: 'answered',
 			value: validSubAnswer ? parent?.id : answer.value,
@@ -310,6 +368,11 @@ export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answe
 
 export function describeAnswer(question: SurveyQuestion, answer: Answer): string | undefined {
 	if (question.type === 'currency') return currencyAnswerLabel(answer.value, answer.amount) || undefined;
+	if (question.type === 'familiarity' && typeof answer.value === 'string') {
+		const value = familiarityLabels[answer.value] ?? answer.value;
+		const subValue = answer.subValue ? familiarityLabels[answer.subValue] ?? answer.subValue : undefined;
+		return [value, subValue].filter(Boolean).join(' · ');
+	}
 	return undefined;
 }
 
@@ -387,8 +450,8 @@ function hasValidValue(question: SurveyQuestion, answer: Answer): boolean {
 		if (!/^\d+$/.test(String(answer.value ?? ''))) return false;
 	}
 	if (question.type === 'familiarity') {
-		const parent = question.options?.find((option) => option.id === answer.value);
-		return Boolean(parent) && (!answer.subValue || Boolean(parent?.subOptions?.some((option) => option.id === answer.subValue)));
+		const parent = familiarityChoices.find((option) => option.id === answer.value);
+		return parent !== undefined && (!answer.subValue || parent.subOptionIds.includes(answer.subValue));
 	}
 	const value = String(answer.value ?? '').trim();
 	if (!value) return false;

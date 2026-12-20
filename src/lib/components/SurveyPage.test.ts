@@ -153,6 +153,30 @@ it('keeps configured answer order and scale direction without randomization', as
 	expect(random).not.toHaveBeenCalled();
 });
 
+it('shows built-in familiarity choices and only the selected choice’s follow-ups', async () => {
+	renderPreview([
+		{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true }
+	], [{ id: 'outlook', name: 'Outlook', skippable: false }]);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const group = screen.getByRole('group', { name: 'Familiarity' });
+	expect(within(group).getAllByRole('radio')).toHaveLength(3);
+
+	await fireEvent.click(within(group).getByRole('radio', { name: 'Never heard of it' }));
+	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
+	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
+	expect(within(group).queryByRole('radio', { name: 'Positive experience' })).toBeNull();
+
+	await fireEvent.click(within(group).getByRole('radio', { name: 'Heard of it' }));
+	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
+	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
+
+	await fireEvent.click(within(group).getByRole('radio', { name: 'Used it' }));
+	expect(within(group).getByRole('radio', { name: 'Positive experience' })).toBeTruthy();
+	expect(within(group).getByRole('radio', { name: 'Negative experience' })).toBeTruthy();
+	expect(within(group).queryByRole('radio', { name: 'Interested' })).toBeNull();
+});
+
 it('shows a distinct closed-survey message without an expected launch date', () => {
 	render(SurveyPage, {
 		data: {
