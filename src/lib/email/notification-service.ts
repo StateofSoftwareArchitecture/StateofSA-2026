@@ -1,11 +1,6 @@
-import type {
-	EmailMessage,
-	EmailProvider,
-	EmailRecipient,
-	EmailSendResult,
-	NotificationDelivery,
-	NotificationDeliveryStore
-} from './types';
+import type { EmailMessage, EmailRecipient, EmailSendResult, NotificationDelivery } from './types';
+import type { EmailDeliveryPort } from './ports/email-delivery-port';
+import type { NotificationDeliveryStorePort } from './ports/notification-delivery-store-port';
 
 export type NotificationServiceOptions = {
 	maxAttempts?: number;
@@ -30,8 +25,8 @@ export class NotificationService {
 	private readonly isRecipientOptedIn?: (recipientId: string) => Promise<boolean>;
 
 	constructor(
-		private readonly provider: EmailProvider,
-		private readonly deliveryStore: NotificationDeliveryStore,
+		private readonly emailDeliveryPort: EmailDeliveryPort,
+		private readonly deliveryStore: NotificationDeliveryStorePort,
 		options: NotificationServiceOptions = {}
 	) {
 		this.maxAttempts = Math.max(1, options.maxAttempts ?? 2);
@@ -71,7 +66,7 @@ export class NotificationService {
 				}
 
 				try {
-					const sent = await this.provider.send(message);
+					const sent = await this.emailDeliveryPort.send(message);
 					const sentAt = new Date();
 					delivered = { recipientId: recipient.id, status: 'sent', messageId: sent.messageId, sentAt };
 					break;
