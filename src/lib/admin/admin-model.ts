@@ -38,16 +38,18 @@ export interface AdminCategory {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable?: boolean;
 	questionCount?: number;
 }
 
 export interface QuestionCategorySelection {
 	categoryId?: string;
 	category: string;
+	skippable?: boolean;
 }
 
 export function getQuestionCategorySelection(
-	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	question: Pick<SurveyQuestion, 'category' | 'categoryId' | 'skippable'>,
 	categories: readonly AdminCategory[]
 ): QuestionCategorySelection {
 	const byId = question.categoryId?.trim() ? categories.find((category) => category.id === question.categoryId?.trim()) : undefined;
@@ -56,8 +58,16 @@ export function getQuestionCategorySelection(
 	const fallback = categories.find((category) => normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized') ?? categories[0];
 	const selected = byId ?? byName ?? fallback;
 	return selected
-		? { categoryId: selected.id, category: selected.name }
-		: { categoryId: question.categoryId?.trim() || undefined, category: normalizedLegacyName };
+		? {
+			categoryId: selected.id,
+			category: selected.name,
+			...(selected.skippable === undefined ? {} : { skippable: selected.skippable })
+		}
+		: {
+			categoryId: question.categoryId?.trim() || undefined,
+			category: normalizedLegacyName,
+			...(question.skippable === undefined ? {} : { skippable: question.skippable })
+		};
 }
 
 export function questionCategoryName(
@@ -81,7 +91,9 @@ export function setQuestionCategory<T extends SurveyQuestion>(
 	categories: readonly AdminCategory[]
 ): T {
 	const selected = categories.find((category) => category.id === categoryId);
-	return selected ? { ...question, categoryId: selected.id, category: selected.name } : question;
+	return selected
+		? { ...question, categoryId: selected.id, category: selected.name, skippable: selected.skippable === true }
+		: question;
 }
 
 export function questionReferencesCategory(
@@ -415,6 +427,27 @@ export function questionsToExportRows(
 		options: (question.options ?? []).map((option) => option.label).join('|'),
 		max: question.type === 'multi' && question.max ? String(question.max) : ''
 	}));
+// Assigns a page number to each question based on its category's display position.
+// Questions in the same category share the same page, so the survey UI groups them into one section.
+export function assignPagesByCategory<T extends SurveyQuestion>(
+	questions: readonly T[],
+	categories: readonly AdminCategory[]
+): T[] {
+	const orderedCategoryIds = [...categories]
+		.sort((a, b) => a.displayPosition - b.displayPosition || a.name.localeCompare(b.name))
+		.map((category) => category.id);
+	const categoryPageIndex = new Map(orderedCategoryIds.map((id, index) => [id, index]));
+	let nextPage = orderedCategoryIds.length;
+	return questions.map((question) => {
+		const resolved = getQuestionCategorySelection(question, categories);
+		const categoryId = resolved.categoryId;
+		let page = categoryId ? categoryPageIndex.get(categoryId) : undefined;
+		if (page === undefined) {
+			page = nextPage++;
+			if (categoryId) categoryPageIndex.set(categoryId, page);
+		}
+		return { ...question, page };
+	});
 }
 
 export function resolveQuestionCategoryId(category: string | undefined, categories: readonly AdminCategory[]): string {

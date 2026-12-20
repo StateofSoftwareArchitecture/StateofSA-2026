@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { surveySections, surveyUi as t } from '../../lib/locales/en';
+	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
 	import { currencyAmountMaxLength } from '../../lib/survey/currencies';
@@ -27,13 +27,14 @@
 	const initialSurveyData = untrack(() => data);
 
 	type Stage = 'intro' | 'survey' | 'review' | 'complete';
-	type SurveySection = { id: string; title: string; subtitle: string };
+	type SurveySection = { id: string; categoryKey: string; title: string; total: number };
 	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
 	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
 	let activeQuestions = $state<SurveyQuestion[]>(initialSurveyData.questions);
 	const activeSections = $derived(createSections(activeQuestions));
 	let stage = $state<Stage>('intro');
 	let currentPage = $state(0);
+	let currentQuestionIndex = $state(0);
 	let answers = $state<AnswerMap>({});
 	let participantId = $state('');
 	let optionOrders = $state<Record<string, string[]>>({});
@@ -45,8 +46,19 @@
 	let questionList = $state<HTMLElement | null>(null);
 
 	const visibleQuestions = $derived(getVisibleQuestions(activeQuestions, answers));
-	const currentQuestions = $derived(visibleQuestions.filter((question) => question.page === currentPage));
 	const currentSection = $derived(activeSections[currentPage]);
+	const currentCategoryVisibleQuestions = $derived(
+		currentSection ? visibleQuestions.filter((question) => categoryFor(question) === currentSection.categoryKey) : []
+	);
+	const currentQuestions = $derived(currentCategoryVisibleQuestions.slice(currentQuestionIndex, currentQuestionIndex + 1));
+	const currentCategoryQuestions = $derived(
+		currentSection ? activeQuestions.filter((question) => categoryFor(question) === currentSection.categoryKey) : []
+	);
+	const currentResponseQuestions = $derived(currentQuestions.filter((question) => question.type !== 'directions'));
+	const currentCategoryResponseQuestions = $derived(currentCategoryQuestions.filter((question) => question.type !== 'directions'));
+	const currentCategoryHasSkippedAnswers = $derived(
+		currentCategoryResponseQuestions.some((question) => answers[question.id]?.status === 'skipped')
+	);
 	const invalidIds = $derived(validationVisible ? validatePage(currentQuestions, answers) : []);
 	const visibleResponseQuestions = $derived(visibleQuestions.filter((question) => question.type !== 'directions'));
 	const answeredCount = $derived(visibleResponseQuestions.filter((question) => answers[question.id]).length);
@@ -55,23 +67,36 @@
 	);
 	const sectionProgress = $derived(
 		activeSections.map((section, index) => {
-			const questions = visibleQuestions.filter((question) => question.page === index && question.type !== 'directions');
+			const questions = visibleQuestions.filter(
+				(question) => categoryFor(question) === section.categoryKey && question.type !== 'directions'
+			);
 			const done = questions.filter((question) => answers[question.id]).length;
 			return { ...section, index, done, total: questions.length, complete: questions.length > 0 && done === questions.length };
 		})
 	);
+	const currentSectionProgress = $derived(sectionProgress[currentPage]);
+
+	function categoryFor(question: SurveyQuestion): string {
+		const category = question.category?.trim();
+		return category || 'Uncategorized';
+	}
 
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
-		const lastPage = Math.max(0, ...questions.map((question) => question.page ?? 0));
-		return Array.from({ length: lastPage + 1 }, (_, index) => {
-			const existing = surveySections[index];
-			const firstQuestion = questions.find((question) => (question.page ?? 0) === index);
-			return {
-				id: existing?.id ?? `page-${index}`,
-				title: existing?.title ?? firstQuestion?.category ?? `Section ${index + 1}`,
-				subtitle: existing?.subtitle ?? t.questionCount.replace('{count}', String(questions.filter((question) => (question.page ?? 0) === index).length))
-			};
-		});
+		const sections: SurveySection[] = [];
+		const sectionByCategory = new Map<string, SurveySection>();
+
+		for (const question of questions) {
+			const categoryKey = categoryFor(question);
+			let section = sectionByCategory.get(categoryKey);
+			if (!section) {
+				section = { id: categoryKey, categoryKey, title: categoryKey, total: 0 };
+				sectionByCategory.set(categoryKey, section);
+				sections.push(section);
+			}
+			if (question.type !== 'directions') section.total += 1;
+		}
+
+		return sections;
 	}
 
 	function formattedLaunchDate(): string {
@@ -118,6 +143,7 @@
 		optionOrders = createOptionOrders();
 		scaleOrders = createScaleOrders();
 		currentPage = 0;
+		currentQuestionIndex = 0;
 		submissionError = false;
 		stage = 'survey';
 		if (routeMode === 'participant') surveyStart();
@@ -148,13 +174,43 @@
 		selectionMessage = '';
 	}
 
-	function toggleSkip(question: SurveyQuestion) {
-		if (answers[question.id]?.status === 'skipped') {
-			answers = clearAnswer(activeQuestions, answers, question.id);
-		} else {
-			updateAnswer(question.id, { status: 'skipped' });
+	function categoryIsSkippable(): boolean {
+		return currentCategoryResponseQuestions.length > 0 && currentCategoryResponseQuestions.every((question) => question.skippable === true);
+	}
+
+	function skipCurrentCategory() {
+		if (!currentSection || !categoryIsSkippable()) return;
+
+		let nextAnswers = answers;
+		for (const question of currentCategoryResponseQuestions) {
+			if (!nextAnswers[question.id]) {
+				nextAnswers = applyAnswer(activeQuestions, nextAnswers, question.id, { status: 'skipped' });
+			}
 		}
-		validationVisible = true;
+		answers = nextAnswers;
+		validationVisible = false;
+		if (currentPage < activeSections.length - 1) {
+			currentPage += 1;
+			currentQuestionIndex = 0;
+			scrollProgress = 0;
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		stage = 'review';
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	function answerCurrentCategory() {
+		if (!currentSection || !categoryIsSkippable()) return;
+
+		let nextAnswers = answers;
+		for (const question of currentCategoryResponseQuestions) {
+			if (nextAnswers[question.id]?.status === 'skipped') {
+				nextAnswers = clearAnswer(activeQuestions, nextAnswers, question.id);
+			}
+		}
+		answers = nextAnswers;
+		validationVisible = false;
 	}
 
 	function selectedValues(question: SurveyQuestion): string[] {
@@ -226,6 +282,16 @@
 		});
 	}
 
+	function sectionIndexForQuestion(questionId: string): number {
+		const question = activeQuestions.find((item) => item.id === questionId);
+		if (!question) return 0;
+		const index = activeSections.findIndex((section) => section.categoryKey === categoryFor(question));
+		if (index < 0) return 0;
+		const visibleCategoryQuestions = visibleQuestions.filter((item) => categoryFor(item) === categoryFor(question));
+		currentQuestionIndex = Math.max(0, visibleCategoryQuestions.findIndex((item) => item.id === questionId));
+		return index;
+	}
+
 	function advance() {
 		validationVisible = true;
 		const invalid = validatePage(currentQuestions, answers);
@@ -234,8 +300,21 @@
 			return;
 		}
 		persistCurrentPage();
+		if (activeSections.length === 0) {
+			stage = 'review';
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		if (currentQuestionIndex < currentCategoryVisibleQuestions.length - 1) {
+			currentQuestionIndex += 1;
+			validationVisible = false;
+			scrollProgress = 0;
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
 		if (currentPage < activeSections.length - 1) {
 			currentPage += 1;
+			currentQuestionIndex = 0;
 			validationVisible = false;
 			scrollProgress = 0;
 			window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -243,8 +322,7 @@
 		}
 		const allInvalid = validatePage(visibleQuestions, answers);
 		if (allInvalid.length) {
-			const first = activeQuestions.find((question) => question.id === allInvalid[0]);
-			currentPage = first?.page ?? 0;
+			currentPage = sectionIndexForQuestion(allInvalid[0]);
 			validationVisible = true;
 			return;
 		}
@@ -254,18 +332,28 @@
 
 	function goBack() {
 		persistCurrentPage();
+		if (currentQuestionIndex > 0) {
+			currentQuestionIndex -= 1;
+			validationVisible = false;
+			scrollProgress = 0;
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
 		if (currentPage === 0) {
 			stage = 'intro';
 			return;
 		}
 		currentPage -= 1;
+		currentQuestionIndex = Math.max(0, visibleQuestions.filter((question) => categoryFor(question) === activeSections[currentPage]?.categoryKey).length - 1);
 		validationVisible = false;
 		scrollProgress = 0;
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	function editSection(index: number) {
-		currentPage = index;
+		if (activeSections.length === 0) return;
+		currentPage = Math.max(0, Math.min(index, activeSections.length - 1));
+		currentQuestionIndex = 0;
 		validationVisible = false;
 		stage = 'survey';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -275,8 +363,7 @@
 		if (routeMode === 'preview') return;
 		const invalid = validatePage(visibleQuestions, answers);
 		if (invalid.length) {
-			const first = activeQuestions.find((question) => question.id === invalid[0]);
-			currentPage = first?.page ?? 0;
+			currentPage = sectionIndexForQuestion(invalid[0]);
 			stage = 'survey';
 			validationVisible = true;
 			return;
@@ -303,6 +390,7 @@
 		optionOrders = {};
 		scaleOrders = {};
 		currentPage = 0;
+		currentQuestionIndex = 0;
 		stage = 'intro';
 		submissionError = false;
 		validationVisible = false;
@@ -417,9 +505,9 @@
 			<div class="overall-progress" role="progressbar" aria-label={t.progressLabel} aria-valuemin="0" aria-valuemax="100" aria-valuenow={completionPercent}><span style={`width:${completionPercent}%`}></span></div>
 			<nav class="section-progress" aria-label={t.progressNav}>
 				{#each sectionProgress as section (section.id)}
-					<div class={['section-step', { active: section.index === currentPage, complete: section.complete }]}>
+					<div class={['section-step', { active: section.index === currentPage, complete: section.complete }]} aria-current={section.index === currentPage ? 'step' : undefined}>
 						<span class="step-number">{section.complete ? '✓' : `0${section.index + 1}`}</span>
-						<div><strong>{section.title}</strong><small>{section.subtitle}</small></div>
+						<div><strong>{section.title}</strong><small>{t.categoryProgress.replace('{done}', String(section.done)).replace('{total}', String(section.total))}</small></div>
 					</div>
 				{/each}
 			</nav>
@@ -433,9 +521,9 @@
 			</aside>
 			<div class="question-column">
 				<div class="section-intro">
-					<p class="eyebrow">Section 0{currentPage + 1} / 0{activeSections.length}</p>
-					<h1>{currentSection.title}</h1>
-					<p>{currentSection.subtitle}</p>
+					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
+					<h1>{currentSection?.title ?? ''}</h1>
+					<p>{t.questionCount.replace('{count}', String(currentSectionProgress?.total ?? currentSection?.total ?? 0))}</p>
 				</div>
 				{#if invalidIds.length > 0}
 					<div class="validation-summary" role="alert" aria-live="assertive">
@@ -448,11 +536,12 @@
 							<div class="question-card-head">
 								<span class="question-number">{String(index + 1).padStart(2, '0')}</span>
 								<div class="question-heading">
-									<div class="question-tags"><span>{question.category}</span>{#if question.showWhen}<span>{t.branchLabel}</span>{/if}</div>
+									<div class="question-tags"><span>{categoryFor(question)}</span>{#if question.showWhen}<span>{t.branchLabel}</span>{/if}</div>
 									<h2 id={`prompt-${question.id}`}>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</h2>
 									{#if question.description}<p>{question.description}</p>{/if}
 								</div>
 								<span class={['requirement-tag', { 'required-tag': question.required }]}>{question.required ? t.required : question.type === 'directions' ? t.directionsLabel : t.optional}</span>
+								{#if currentSection && categoryIsSkippable()}<button class="category-skip-button" type="button" onclick={currentCategoryHasSkippedAnswers ? answerCurrentCategory : skipCurrentCategory}>{currentCategoryHasSkippedAnswers ? t.categoryUnskip : t.categorySkip}</button>{/if}
 							</div>
 
 							{#if answers[question.id]?.status === 'skipped'}
@@ -543,7 +632,6 @@
 
 							<div class="question-card-footer">
 								<span class="answer-state">{answers[question.id]?.status === 'answered' ? t.statusComplete : answers[question.id]?.status === 'skipped' ? t.statusSkipped : ''}</span>
-								<button class="skip-button" type="button" aria-pressed={answers[question.id]?.status === 'skipped'} onclick={() => toggleSkip(question)}>{answers[question.id]?.status === 'skipped' ? t.unskip : t.skip}</button>
 							</div>
 						</article>
 					{/each}
@@ -551,7 +639,7 @@
 				<div class="survey-controls">
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
 					{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
-					<span>{t.sectionProgress.replace('{done}', String(sectionProgress[currentPage].done)).replace('{total}', String(sectionProgress[currentPage].total))}</span>
+					<span>{t.sectionProgress.replace('{done}', String(currentSectionProgress?.done ?? 0)).replace('{total}', String(currentSectionProgress?.total ?? 0))}</span>
 					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
 			</div>
@@ -567,8 +655,8 @@
 		{/if}
 			{#each activeSections as section, index (section.id)}
 				<section class="review-section" aria-label={`${section.title} ${t.reviewSectionLabel}`}>
-					<div class="review-section-head"><div><span class="eyebrow">Section 0{index + 1}</span><h2>{section.title}</h2></div><button class="text-action" type="button" onclick={() => editSection(index)}>{t.editSection} →</button></div>
-					{#each visibleQuestions.filter((question) => question.page === index && question.type !== 'directions') as question (question.id)}
+					<div class="review-section-head"><div><span class="eyebrow">{t.categoryPosition.replace('{current}', String(index + 1)).replace('{total}', String(activeSections.length))}</span><h2>{section.title}</h2></div><button class="text-action" type="button" onclick={() => editSection(index)}>{t.editSection} →</button></div>
+					{#each visibleQuestions.filter((question) => categoryFor(question) === section.categoryKey && question.type !== 'directions') as question (question.id)}
 						<div class="review-answer"><p>{resolvePrompt(question.prompt, activeQuestions, answers, question.id)}</p><strong>{answerLabel(question)}</strong></div>
 					{/each}
 				</section>
@@ -602,23 +690,23 @@
 	.intro-copy h1, .review-screen h1, .completion-screen h1 { color: #fff; font-size: clamp(46px, 6vw, 78px); line-height: 1.02; letter-spacing: -.04em; margin: 16px 0 22px; max-width: 780px; }
 	.intro-summary { max-width: 640px; font-size: 18px; }.intro-facts { display: flex; gap: 24px; color: #66fcf1; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; margin: 32px 0; }
 	.intro-privacy { border-left: 1px solid #45a29e; padding: 8px 0 8px 24px; max-width: 390px; }.intro-privacy p { font-size: 13px; }.privacy-rule { border-top: 1px solid rgba(197,198,199,.16); margin: 24px 0; }.prototype-notice { color: #c5c6c7; font-size: 12px; }
-	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover, .skip-button:hover { color: #66fcf1; }.survey-intro .button { min-width: 210px; }
+	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover, .category-skip-button:hover { color: #66fcf1; }.category-skip-button { background: none; border: 1px solid rgba(197,198,199,.3); color: #c5c6c7; cursor: pointer; font-size: 11px; padding: 9px 12px; }.survey-intro .button { min-width: 210px; }
 	.survey-progress-header { max-width: 1180px; margin: 0 auto; padding: 32px 0 24px; border-bottom: 1px solid rgba(197,198,199,.16); }.progress-copy { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }.progress-copy strong { color: #66fcf1; font-size: 13px; }.overall-progress { height: 3px; background: rgba(197,198,199,.18); margin: 12px 0 28px; }.overall-progress span { height: 100%; background: #66fcf1; display: block; transition: width .2s ease; }
-	.section-progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }.section-step { display: flex; align-items: center; gap: 12px; opacity: .48; }.section-step.active, .section-step.complete { opacity: 1; }.step-number { color: #66fcf1; font-size: 11px; }.section-step strong, .section-step small { display: block; }.section-step strong { color: #fff; font-size: 13px; }.section-step small { font-size: 10px; }
+	.section-progress { display: flex; flex-wrap: wrap; gap: 12px 28px; }.section-step { display: flex; flex: 1 1 220px; min-width: 180px; align-items: center; gap: 12px; opacity: .48; }.section-step.active, .section-step.complete { opacity: 1; }.step-number { color: #66fcf1; font-size: 11px; }.section-step strong, .section-step small { display: block; }.section-step strong { color: #fff; font-size: 13px; }.section-step small { font-size: 10px; }
 	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:last-child { margin: 0; }.question-list { display: grid; gap: 18px; }
 	.question-card { background: #1f2833; border: 1px solid rgba(197,198,199,.15); padding: clamp(22px, 4vw, 38px); scroll-margin-top: 28px; }.question-card.invalid { border-color: #ef9b8d; }.question-card.skipped { border-style: dashed; }.question-card:focus { outline: 2px solid #66fcf1; outline-offset: 3px; }
-	.question-card-head { display: grid; grid-template-columns: 42px minmax(0,1fr) auto; gap: 16px; align-items: start; }.question-number { color: #66fcf1; font-size: 12px; padding-top: 4px; }.question-heading h2 { color: #fff; font-size: clamp(19px, 2vw, 25px); margin: 6px 0 10px; line-height: 1.2; letter-spacing: 0; }.question-heading p { font-size: 13px; margin: 0; max-width: 680px; }.question-tags { display: flex; flex-wrap: wrap; gap: 8px; }.question-tags span { color: #66fcf1; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; }.question-tags span + span { color: #c5c6c7; }.requirement-tag { border: 1px solid rgba(197,198,199,.24); padding: 4px 7px; color: #c5c6c7; white-space: nowrap; text-transform: uppercase; font-size: 9px; letter-spacing: .1em; }.requirement-tag.required-tag { color: #66fcf1; border-color: rgba(102,252,241,.35); }
+	.question-card-head { display: grid; grid-template-columns: 42px minmax(0,1fr) auto auto; gap: 16px; align-items: start; }.question-number { color: #66fcf1; font-size: 12px; padding-top: 4px; }.question-heading h2 { color: #fff; font-size: clamp(19px, 2vw, 25px); margin: 6px 0 10px; line-height: 1.2; letter-spacing: 0; }.question-heading p { font-size: 13px; margin: 0; max-width: 680px; }.question-tags { display: flex; flex-wrap: wrap; gap: 8px; }.question-tags span { color: #66fcf1; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; }.question-tags span + span { color: #c5c6c7; }.requirement-tag { border: 1px solid rgba(197,198,199,.24); padding: 4px 7px; color: #c5c6c7; white-space: nowrap; text-transform: uppercase; font-size: 9px; letter-spacing: .1em; }.requirement-tag.required-tag { color: #66fcf1; border-color: rgba(102,252,241,.35); }
 	.choice-list, .familiarity-list, .scale-fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }.choice-row { min-height: 56px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid rgba(197,198,199,.16); cursor: pointer; margin-top: 8px; position: relative; }.choice-row:hover { border-color: #45a29e; background: rgba(69,162,158,.08); }.choice-row input, .scale-choice input, .sub-answer input { position: absolute; opacity: 0; }.custom-radio, .custom-check { width: 18px; height: 18px; border: 1px solid #c5c6c7; flex: 0 0 auto; display: grid; place-items: center; }.custom-radio { border-radius: 50%; }.choice-row input:checked + .custom-radio { border-color: #66fcf1; }.choice-row input:checked + .custom-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #66fcf1; }.choice-row input:checked + .custom-check { border-color: #66fcf1; background: #66fcf1; }.choice-row input:checked + .custom-check::after { content: '✓'; color: #0b0c10; font-size: 12px; font-weight: 900; }.choice-row input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 4px; }.choice-indicator { color: #66fcf1; margin-left: auto; opacity: 0; }.choice-row:hover .choice-indicator, .choice-row input:checked ~ .choice-indicator { opacity: 1; }
 	.control-hint { color: #c5c6c7; font-size: 12px; margin: 24px 0 10px; }.inline-message { color: #66fcf1; font-size: 12px; }.detail-label { display: block; margin: 12px 0 6px 48px; font-size: 12px; }.detail-input { margin-left: 48px; width: calc(100% - 48px) !important; }
 	.scale-fieldset { margin-top: 32px; }.scale-labels { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 12px; }.scale-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }.scale-choice { cursor: pointer; }.scale-choice span { border: 1px solid rgba(197,198,199,.2); min-height: 54px; display: grid; place-items: center; color: #fff; }.scale-choice input:checked + span { background: #66fcf1; color: #0b0c10; border-color: #66fcf1; }.scale-choice input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 3px; }
 	.familiarity-option { border-bottom: 1px solid rgba(197,198,199,.15); padding-bottom: 10px; }.familiarity-option .choice-row { border: 0; }.sub-answer-list { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px 47px; }.sub-answer { position: relative; cursor: pointer; border: 1px solid rgba(197,198,199,.22); padding: 7px 12px; font-size: 12px; }.sub-answer input:checked + span { color: #66fcf1; }.sub-answer:has(input:checked) { border-color: #45a29e; }.sub-answer input:focus-visible + span { outline: 2px solid #66fcf1; }
 	.text-input { display: block; width: 100%; min-height: 52px; border: 1px solid rgba(197,198,199,.24); background: #0b0c10; color: #fff; padding: 13px 15px; margin-top: 26px; }.text-input:focus { border-color: #66fcf1; outline: 2px solid rgba(102,252,241,.22); }.essay-input { min-height: 160px; resize: vertical; }.number-input { max-width: 220px; }.select-input { max-width: 460px; }.currency-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; align-items: flex-start; }.currency-amount { flex: 0 1 220px; margin-top: 0; }.input-footer { text-align: right; font-size: 10px; margin-top: 7px; }.directions-box { display: flex; gap: 14px; align-items: flex-start; margin-top: 26px; border-left: 2px solid #66fcf1; padding: 14px 18px; background: rgba(11,12,16,.45); }.directions-box > span { border: 1px solid #66fcf1; width: 20px; height: 20px; text-align: center; color: #66fcf1; font-size: 12px; }.directions-box p { margin: 0; font-size: 13px; }.skipped-notice { padding: 18px; margin-top: 24px; border: 1px dashed rgba(197,198,199,.32); font-size: 13px; }
-	.question-card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 14px; border-top: 1px solid rgba(197,198,199,.12); }.answer-state { color: #66fcf1; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }.skip-button { background: none; border: 0; padding: 8px 0; color: #c5c6c7; cursor: pointer; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }.validation-summary { border-left: 3px solid #ef9b8d; background: rgba(239,155,141,.08); padding: 14px 18px; margin-bottom: 18px; display: grid; gap: 4px; }.validation-summary strong { color: #fff; }.validation-summary span { font-size: 12px; }
+	.question-card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 14px; border-top: 1px solid rgba(197,198,199,.12); }.answer-state { color: #66fcf1; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }.validation-summary { border-left: 3px solid #ef9b8d; background: rgba(239,155,141,.08); padding: 14px 18px; margin-bottom: 18px; display: grid; gap: 4px; }.validation-summary strong { color: #fff; }.validation-summary span { font-size: 12px; }
 	.survey-controls { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 16px; margin-top: 24px; padding: 16px 20px; background: rgba(11,12,16,.96); border: 1px solid rgba(197,198,199,.16); z-index: 4; }.survey-controls > span { text-align: center; font-size: 11px; }.survey-controls .button { justify-self: end; min-width: 150px; }.survey-controls .quiet-button { justify-self: start; }
 	.review-screen, .completion-screen { max-width: 920px; margin: 0 auto; padding: clamp(48px, 8vw, 100px) 0; }.review-intro { max-width: 620px; font-size: 16px; margin-bottom: 40px; }.review-section { border-top: 1px solid rgba(197,198,199,.2); padding: 24px 0; }.review-section-head { display: flex; justify-content: space-between; align-items: center; }.review-section-head h2 { color: #fff; font-size: 27px; margin: 7px 0 18px; }.text-action { background: none; border: 0; color: #66fcf1; cursor: pointer; font-weight: 700; }.review-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; border-top: 1px solid rgba(197,198,199,.1); padding: 16px 0; }.review-answer p { margin: 0; font-size: 13px; }.review-answer strong { color: #fff; font-size: 13px; font-weight: 600; }.review-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 36px; }.review-screen > .prototype-notice { border-top: 1px solid rgba(197,198,199,.16); margin-top: 36px; padding-top: 18px; }
 	.completion-screen { max-width: 660px; text-align: center; }.completion-check { width: 62px; height: 62px; display: grid; place-items: center; border: 1px solid #66fcf1; border-radius: 50%; color: #66fcf1; font-size: 28px; margin: 0 auto 28px; }.completion-screen h1 { font-size: clamp(42px, 5vw, 64px); }.completion-screen > p:not(.eyebrow) { max-width: 520px; margin: 0 auto 32px; }.completion-id { display: flex; justify-content: space-between; gap: 18px; border-top: 1px solid rgba(197,198,199,.16); padding: 14px 4px; text-align: left; font-size: 12px; }.completion-id strong { color: #66fcf1; overflow-wrap: anywhere; }.completion-actions { display: flex; justify-content: center; align-items: center; gap: 26px; margin-top: 30px; }
 	@media (max-width: 800px) { .survey-shell { padding-left: 20px; padding-right: 20px; }.survey-intro { grid-template-columns: 1fr; gap: 40px; }.intro-privacy { max-width: none; }.survey-workspace { grid-template-columns: 34px minmax(0,1fr); gap: 14px; }.question-ruler { height: 180px; }.ruler-track { height: 130px; }.section-step { gap: 7px; }.section-step small { display: none; }.survey-controls { grid-template-columns: auto 1fr auto; padding: 12px; }.survey-controls .button { min-width: auto; padding: 0 14px; }.survey-controls > span { font-size: 9px; } }
-	@media (max-width: 520px) { .survey-topline { grid-template-columns: 1fr auto; }.survey-product-label { display: none; }.survey-intro { padding-top: 64px; }.intro-copy h1 { font-size: 48px; }.section-progress { gap: 8px; }.section-step { align-items: flex-start; flex-direction: column; }.section-step strong { font-size: 11px; }.question-card-head { grid-template-columns: 26px 1fr; gap: 8px; }.requirement-tag { grid-column: 2; justify-self: start; }.question-heading h2 { font-size: 19px; }.question-card { padding: 20px 16px; }.survey-workspace { grid-template-columns: 20px minmax(0,1fr); gap: 10px; }.question-ruler { gap: 6px; }.ruler-track { width: 1px; }.ruler-label { font-size: 9px; }.scale-options { gap: 4px; }.scale-choice span { min-height: 46px; }.review-answer { grid-template-columns: 1fr; gap: 6px; }.review-section-head { align-items: flex-start; gap: 12px; }.completion-actions { flex-direction: column; }.survey-controls > span { display: none; }.survey-controls { grid-template-columns: 1fr 1fr; }.survey-controls .button { grid-column: 2; }.survey-controls .quiet-button { grid-column: 1; grid-row: 1; } }
+	@media (max-width: 520px) { .survey-topline { grid-template-columns: 1fr auto; }.survey-product-label { display: none; }.survey-intro { padding-top: 64px; }.intro-copy h1 { font-size: 48px; }.section-progress { gap: 8px; }.section-step { align-items: flex-start; flex-direction: column; }.section-step strong { font-size: 11px; }.question-card-head { grid-template-columns: 26px minmax(0,1fr) auto; gap: 8px; }.category-skip-button { grid-column: 3; justify-self: end; }.requirement-tag { grid-column: 2; justify-self: start; }.question-heading h2 { font-size: 19px; }.question-card { padding: 20px 16px; }.survey-workspace { grid-template-columns: 20px minmax(0,1fr); gap: 10px; }.question-ruler { gap: 6px; }.ruler-track { width: 1px; }.ruler-label { font-size: 9px; }.scale-options { gap: 4px; }.scale-choice span { min-height: 46px; }.review-answer { grid-template-columns: 1fr; gap: 6px; }.review-section-head { align-items: flex-start; gap: 12px; }.completion-actions { flex-direction: column; }.survey-controls > span { display: none; }.survey-controls { grid-template-columns: 1fr 1fr; }.survey-controls .button { grid-column: 2; }.survey-controls .quiet-button { grid-column: 1; grid-row: 1; } }
 	.waiting-screen { max-width:860px; min-height:56vh; margin:0 auto; padding:clamp(54px,9vw,112px) 0; }.waiting-screen h1 { max-width:760px; margin:16px 0 18px; color:#fff; font-size:clamp(42px,6vw,68px); line-height:1.04; }.waiting-summary { max-width:620px; color:#c5c6c7; font-size:16px; line-height:1.65; }.launch-date-block { display:grid; gap:7px; width:max-content; max-width:100%; margin:34px 0 28px; padding:16px 20px; border-left:2px solid #66fcf1; background:#151d24; }.launch-date-block span { color:#9ca8ac; font-size:10px; text-transform:uppercase; }.launch-date-block strong { color:#fff; font-size:18px; }.waiting-screen .button { display:inline-flex; align-items:center; min-height:42px; padding:0 14px; border:1px solid rgba(197,198,199,.24); color:#c5c6c7; text-decoration:none; }.waiting-screen .button:hover { border-color:#66fcf1; color:#66fcf1; }.preview-mode-banner { max-width:1180px; margin:18px auto 0; padding:10px 14px; border-left:2px solid #e4d8a4; background:rgba(228,216,164,.07); color:#e4d8a4; font-size:11px; }
 	@media (prefers-reduced-motion: reduce) { .overall-progress span { transition: none; } }
 </style>

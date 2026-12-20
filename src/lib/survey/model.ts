@@ -11,6 +11,21 @@ export interface SurveyOption {
 	hasDetail?: boolean;
 	subOptions?: SurveyOption[];
 }
+export function normalizeSurveyOptions(value: unknown): SurveyOption[] {
+	if (!Array.isArray(value)) return [];
+	return value.map((option, index) => {
+		const raw = option && typeof option === 'object' ? option as Record<string, unknown> : {};
+		const localizedLabel = raw.label && typeof raw.label === 'object'
+			? (raw.label as Record<string, unknown>).EN ?? Object.values(raw.label as Record<string, unknown>)[0]
+			: raw.label;
+		return {
+			...raw,
+			id: typeof raw.id === 'string' && raw.id ? raw.id : `option-${index + 1}`,
+			label: String(localizedLabel ?? ''),
+			...(Array.isArray(raw.subOptions) ? { subOptions: normalizeSurveyOptions(raw.subOptions) } : {})
+		} as SurveyOption;
+	});
+}
 
 export type ShowWhenOperator = 'selected' | 'not-selected' | 'count-at-least' | 'count-at-most' | 'count-equals';
 export type ShowWhenMode = 'all' | 'any';
@@ -46,6 +61,7 @@ export interface SurveyQuestion {
 	maxLength?: number;
 	numericOnly?: boolean;
 	page?: number;
+	skippable?: boolean;
 	showWhen?: ShowWhen;
 	skipWhen?: ShowWhen;
 }

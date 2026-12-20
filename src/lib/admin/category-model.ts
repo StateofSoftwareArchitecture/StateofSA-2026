@@ -7,6 +7,7 @@ export interface Category {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable: boolean;
 	normalizedName: string;
 }
 

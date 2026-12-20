@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Papa from 'papaparse';
+	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import { untrack } from 'svelte';
 	import type { PageProps } from './$types';
 	import {
@@ -360,7 +361,7 @@ import {
 			const category = managed.get(key) ?? await ensureManagedCategory(name, createdCategories);
 			if (adminState.locked || categoryMutationPending) throw mutationLockError();
 			managed.set(key, category);
-			assigned.push({ ...question, categoryId: category.id, category: category.name });
+			assigned.push({ ...question, categoryId: category.id, category: category.name, skippable: category.skippable === true });
 		}
 		return assigned;
 	}
@@ -401,6 +402,42 @@ import {
 				return await save();
 			});
 			feedback = saved ? t.categoryUpdated : t.saveFailure;
+		} catch (cause) {
+			feedback = cause instanceof Error ? cause.message : t.categorySaveFailure;
+		} finally {
+			categoryBusy = '';
+		}
+	}
+
+	async function toggleCategorySkippable(category: AdminCategory, skippable: boolean) {
+		if (adminState.locked || categoryMutationPending || categoryMutationQueued || questionMutationPending) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		categoryBusy = `skippable-${category.id}`;
+		try {
+			await persist.enqueue(async () => {
+				categoryMutationPending = true;
+				try {
+					const result = await categoryRequest<{ category: AdminCategory }>(`/api/admin/categories/${encodeURIComponent(category.id)}`, {
+						method: 'PATCH',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ skippable })
+					});
+					const updatedCategory = categoryWithCount(result.category, category.questionCount ?? 0);
+					categories = categories.map((item) => item.id === category.id ? updatedCategory : item);
+					adminState.questions = adminState.questions.map((question) =>
+						getQuestionCategorySelection(question, categories).categoryId === category.id ? { ...question, skippable } : question
+					);
+					adminState.publishedQuestions = adminState.publishedQuestions.map((question) =>
+						getQuestionCategorySelection(question, categories).categoryId === category.id ? { ...question, skippable } : question
+					);
+					if (draft && getQuestionCategorySelection(draft, categories).categoryId === category.id) draft = { ...draft, skippable };
+				} finally {
+					categoryMutationPending = false;
+				}
+			});
+			feedback = t.categoryUpdated;
 		} catch (cause) {
 			feedback = cause instanceof Error ? cause.message : t.categorySaveFailure;
 		} finally {
@@ -1052,8 +1089,7 @@ import {
 <div class="admin-workspace">
 	<aside class="admin-sidebar" aria-label={t.workspaceLabel}>
 		<a class="admin-brand" href="/">
-			<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-			<span>STATE OF<br /><strong>SOFTWARE ARCHITECTURE</strong></span>
+			<img class="brand-logo" src={mainLogo} alt="State of Software Architecture" />
 		</a>
 		<p class="sidebar-label">{t.workspaceLabel}</p>
 		<nav class="admin-nav" aria-label="Admin navigation">
@@ -1160,13 +1196,14 @@ import {
 					</form>
 					<div class="table-scroll">
 						<table class="category-table">
-							<thead><tr><th>{t.categoryName}</th><th>{t.categoryOrder}</th><th>{t.categoryQuestionCount}</th><th></th></tr></thead>
+							<thead><tr><th>{t.categoryName}</th><th>{t.categoryOrder}</th><th>{t.categoryQuestionCount}</th><th>{t.categorySkippable}</th><th></th></tr></thead>
 							<tbody>
 								{#each categoryRows as category, index (category.id)}
 									<tr>
 										<td><label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} /></td>
 										<td>{category.displayPosition + 1}</td>
 										<td>{category.questionCount ?? 0}</td>
+										<td><input type="checkbox" aria-label={category.name} checked={Boolean(category.skippable)} disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} onchange={(event) => toggleCategorySkippable(category, event.currentTarget.checked)} /></td>
 										<td>
 											<div class="category-row-actions" role="toolbar" aria-label={`${category.name} category actions`}>
 												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || index === 0 || Boolean(categoryBusy)} onclick={() => moveCategory(category.id, -1)}><ArrowUp size={14} aria-hidden="true" />{t.moveUp}</button>
@@ -1177,7 +1214,7 @@ import {
 										</td>
 									</tr>
 								{:else}
-									<tr><td colspan="4"><div class="empty-state"><p>{t.categoryEmpty}</p></div></td></tr>
+									<tr><td colspan="5"><div class="empty-state"><p>{t.categoryEmpty}</p></div></td></tr>
 								{/each}
 							</tbody>
 						</table>
@@ -1310,7 +1347,7 @@ import {
 	.admin-workspace { min-height:82vh; display:grid; grid-template-columns:244px minmax(0,1fr); background:#0b0c10; color:#c5c6c7; }
 	.admin-sidebar { display:flex; flex-direction:column; padding:24px 16px 18px; border-right:1px solid rgba(197,198,199,.15); background:#11171d; }
 	.admin-brand { display:flex; align-items:center; gap:10px; padding:8px 10px 24px; color:#c5c6c7; font-size:9px; line-height:1.3; letter-spacing:.1em; }.admin-brand strong { color:#fff; font-size:10px; }
-	.brand-mark { display:grid; grid-template-columns:repeat(3,6px); gap:3px; height:22px; align-items:end; }.brand-mark i { width:6px; background:#66fcf1; }.brand-mark i:nth-child(1){height:12px}.brand-mark i:nth-child(2){height:22px}.brand-mark i:nth-child(3){height:16px}
+	.admin-brand :global(.brand-logo) { height:24px; width:auto; object-fit:contain; flex-shrink:0; }
 	.sidebar-label { margin:18px 10px 8px; color:#78858b; font-size:9px; text-transform:uppercase; letter-spacing:.16em; font-weight:800; }.admin-nav { display:grid; gap:4px; }.admin-nav button, .admin-nav a { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:1px solid transparent; background:none; color:#aeb7ba; text-align:left; font-size:12px; cursor:pointer; text-decoration:none; }.admin-nav button:hover, .admin-nav a:hover { color:#fff; background:rgba(197,198,199,.05); }.admin-nav button.active { background:rgba(102,252,241,.08); color:#66fcf1; border-color:rgba(102,252,241,.17); }
 	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.return-link { display:flex; align-items:center; gap:8px; width:100%; padding:10px 6px; border:0; background:none; color:#9ea9ad; font-size:10px; cursor:pointer; }.return-link:hover { color:#66fcf1; }
 	.admin-main { min-width:0; }.admin-topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid rgba(197,198,199,.13); }.breadcrumb { display:flex; gap:10px; align-items:center; font-size:11px; color:#869196; }.breadcrumb strong { color:#fff; font-weight:700; }.topbar-actions { display:flex; align-items:center; gap:16px; }.save-state { color:#7f8e93; font-size:10px; }.lock-toggle { display:inline-flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid rgba(102,252,241,.25); background:rgba(102,252,241,.05); color:#66fcf1; font-size:10px; cursor:pointer; }.lock-toggle.locked { color:#f0b7a7; border-color:rgba(240,183,167,.3); background:rgba(240,183,167,.06); }

@@ -26,7 +26,7 @@ export const surveyUi = {
 	previewIntroSummary: 'A short, representative walkthrough of the survey engine. The configured production survey, social sign-in, and response database are not connected in this prototype.',
 	introSummary: 'Review your responses before sending them to the survey service.',
 	introTime: 'About 6 minutes',
-	introQuestions: '3 sections',
+	introQuestions: 'Grouped by category',
 	introPrivacyTitle: 'How responses are handled',
 	introPrivacy: 'Your responses are sent to the survey service only after you review and submit them.',
 	startSurvey: 'Start the survey',
@@ -49,11 +49,11 @@ export const surveyUi = {
 	statusMissing: 'Not answered',
 	required: 'Required',
 	optional: 'Optional',
-	skip: 'Skip this item',
-	unskip: 'Answer this item',
-	skipStatus: 'This item is marked skipped. You can answer it again before completing the demo.',
+	categorySkip: 'Skip this category',
+	categoryUnskip: 'Answer this category',
+	skipStatus: 'This category is marked skipped. You can answer it again before completing the survey.',
 	validationHeading: 'A few responses need attention',
-	validationSummary: 'Answer or skip each required item to continue.',
+	validationSummary: 'Answer or skip each required question to continue.',
 	choiceHint: 'Choose one response.',
 	multiHint: 'Choose up to {max} responses.',
 	maxReached: 'Selection limit reached.',
@@ -74,7 +74,9 @@ export const surveyUi = {
 	rightScaleLabel: 'A great deal',
 	progressLabel: 'Survey completion',
 	questionPosition: 'Question list position',
-	sectionProgress: '{done} of {total} items complete',
+	categoryPosition: 'Category {current} of {total}',
+	categoryProgress: '{done} of {total} questions',
+	sectionProgress: '{done} of {total} questions complete',
 	questionCount: '{count} questions',
 	branchLabel: 'Shown based on your previous response',
 	directionsLabel: 'Information',
@@ -85,16 +87,10 @@ export const surveyUi = {
 	confirmationLabel: 'Submission confirmation',
 	submissionFailure: 'Your response could not be submitted. Check your connection and try again.',
 	mainLandmark: 'Survey content',
-	progressNav: 'Survey sections',
+	progressNav: 'Survey categories',
 	questionListLabel: 'Survey questions',
 	reviewSectionLabel: 'Survey response section'
 } as const;
-
-export const surveySections = [
-	{ id: 'context', title: 'Context', subtitle: 'Your role and environment' },
-	{ id: 'practice', title: 'Practice', subtitle: 'How architecture work happens' },
-	{ id: 'outlook', title: 'Outlook', subtitle: 'Familiarity and reflection' }
-] as const;
 
 export const surveyQuestions: SurveyQuestion[] = [
 	{
@@ -308,6 +304,7 @@ export const adminUi = {
 	categoryName: 'Category name',
 	categoryOrder: 'Display order',
 	categoryQuestionCount: 'Questions',
+	categorySkippable: 'Skippable',
 	categoryNamePlaceholder: 'Create a category',
 	createCategory: 'Create category',
 	renameCategory: 'Save name',

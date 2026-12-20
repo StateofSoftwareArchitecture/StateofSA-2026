@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import TeamMemberCard from '../../lib/components/TeamMemberCard.svelte';
 	import { fetchTeamMembers } from '../../lib/team-client';
 	import type { TeamMember } from '../../lib/team';
@@ -31,15 +32,29 @@
 </section>
 
 <section class="content-grid">
-	<article class="feature-card wide">
+	<article class="feature-card">
 		<p class="card-index">01</p>
 		<h2>Purpose</h2>
-		<p>Map the methods, systems, decisions, organizational conditions, and individual experiences shaping software architecture today.</p>
+		<p>The Survey is meant to create greater transparency and understanding of software architecture practices and challenges across different contexts, disciplines, and environments. Since its inception in the mid 1950's, software architecture has continuously evolved.<br/><br/>
+		Navigating the career path and day-to-day work of Software Architecture has been challenging. Understanding what good looks like seems to vary from team to team, what is effective is passed by word of mouth or by the small groups hosting conferences. The exchange of good ideas is slow, constrained, and frequently colored by personal experiences.<br/><br/>
+		What artifacts work? What company's have a great architecture practice? What does 'great' even mean? How does AI change the way architecture is created, documented, and executed? None of these questions have confident answers. The State of Software Architecture Survey was created to provide that confidence.
+	 </p>
+	</article>
+	<article class="feature-card logo-card">
+		<img src={mainLogo} alt="State of Software Architecture" />
 	</article>
 	<article class="feature-card">
 		<p class="card-index">02</p>
 		<h2>Scope</h2>
-		<p>The survey is designed for architects and practitioners across industries, organization sizes, technical domains, and career stages.</p>
+		<p>The survey is designed for architects and practitioners across industries, organization sizes, technical domains, career stages, and geographic regions.<br/><br/>
+			
+			We currently directly support two disciplines: 
+		</p>
+		<ul>
+			<li>Web / Distributed Systems</li>
+			<li>Embedded / Firmware / OS Systems</li>
+		</ul>
+		<p>If you work in another discipline than what is listed above, we need your help! Join <a href="https://discord.gg/JwRnNhjGBt" target="_blank" rel="noopener noreferrer">our Discord server</a> to help form future surveys.</p>
 	</article>
 	<article class="feature-card">
 		<p class="card-index">03</p>
@@ -48,28 +63,11 @@
 	</article>
 </section>
 
-<section class="method-section">
-	<div>
-		<p class="eyebrow">Methodology</p>
-		<h2>Designed for useful signals, not hype.</h2>
-	</div>
-	<ol class="method-list">
-		<li><span>01</span><div><h3>Collect</h3><p>Participants contribute context about their role, environment, and architecture decisions.</p></div></li>
-		<li><span>02</span><div><h3>Analyze</h3><p>Responses are reviewed for patterns and responsible sample limitations.</p></div></li>
-		<li><span>03</span><div><h3>Publish</h3><p>Approved findings are shared in an understandable, privacy-preserving format.</p></div></li>
-	</ol>
-</section>
-
 <section id="team" class="team-section" aria-labelledby="team-heading">
 	<div class="team-intro">
 		<p class="eyebrow">The survey team</p>
 		<h2 id="team-heading">Meet the <span>team.</span></h2>
-		<p class="lead">A small group making architecture practice easier to understand, discuss, and improve.</p>
-	</div>
-
-	<div class="section-heading">
-		<p class="eyebrow">People behind the study</p>
-		<h2>Different perspectives.<br /><span>One shared picture.</span></h2>
+		<p class="lead">A small group of volunteers making architecture practice easier to understand, discuss, and improve.</p>
 	</div>
 
 	{#if loading}
@@ -112,6 +110,19 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 		gap: 20px;
+	}
+
+	.logo-card {
+		display: grid;
+		place-items: center;
+		padding: 44px;
+	}
+
+	.logo-card img {
+		width: 100%;
+		max-width: auto;
+		height: auto;
+		object-fit: contain;
 	}
 
 	@media (max-width: 560px) {

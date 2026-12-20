@@ -1,12 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { dispatchSurveyLaunchNotifications } from '../../../../lib/email/launch-notifications';
+import type { LaunchNotificationResult } from '../../../../lib/email/types';
+import type { SurveyLaunchNotificationPort } from '../../../../lib/email/ports/survey-launch-notification-port';
 import { getDatabase } from '../../../../lib/server/mongodb';
-import { PUT } from './+server';
+import { createPutHandler } from './handler';
 
 vi.mock('../../../../lib/server/mongodb', () => ({ getDatabase: vi.fn() }));
-vi.mock('../../../../lib/email/launch-notifications', () => ({ dispatchSurveyLaunchNotifications: vi.fn() }));
+vi.mock('../../../../lib/server/categories', async (importOriginal) => {
+	const original = await importOriginal() as Record<string, unknown>;
+	return { ...original, listCategories: vi.fn().mockResolvedValue([]) };
+});
 
 let survey = { id: 'main-survey', status: 'draft', publicationVersion: 0 };
+
+class FakeSurveyLaunchNotificationPort implements SurveyLaunchNotificationPort {
+	readonly calls: Array<{ surveyId: string; publicationVersion: number; surveyTitle: string }> = [];
+	result: LaunchNotificationResult = { sent: 0, failed: 0, skipped: true };
+
+	async dispatch(surveyId: string, publicationVersion: number, surveyTitle: string): Promise<LaunchNotificationResult> {
+		this.calls.push({ surveyId, publicationVersion, surveyTitle });
+		return this.result;
+	}
+}
+
+let launchNotifications: FakeSurveyLaunchNotificationPort;
+let PUT: ReturnType<typeof createPutHandler>;
 
 vi.mocked(getDatabase).mockImplementation(async () => ({
 	collection: (name: string) => ({
@@ -38,36 +55,35 @@ describe('admin publication email trigger', () => {
 	beforeEach(() => {
 		survey = { id: 'main-survey', status: 'draft', publicationVersion: 0 };
 		vi.clearAllMocks();
-		vi.mocked(dispatchSurveyLaunchNotifications).mockResolvedValue({ sent: 0, failed: 0, skipped: true });
+		launchNotifications = new FakeSurveyLaunchNotificationPort();
+		PUT = createPutHandler(() => launchNotifications);
 	});
 
 	it('dispatches once when publication changes from false to true', async () => {
 		await save(true);
 
-		expect(dispatchSurveyLaunchNotifications).toHaveBeenCalledTimes(1);
-		expect(dispatchSurveyLaunchNotifications).toHaveBeenCalledWith(
-		expect.anything(),
-		'main-survey',
-		1,
-		'State of Software Architecture Survey'
-	);
+		expect(launchNotifications.calls).toEqual([{
+			surveyId: 'main-survey',
+			publicationVersion: 1,
+			surveyTitle: 'State of Software Architecture Survey'
+		}]);
 	});
 
 	it('does not dispatch when a published survey is saved again', async () => {
 		await save(true);
 		await save(true);
 
-		expect(dispatchSurveyLaunchNotifications).toHaveBeenCalledTimes(1);
+		expect(launchNotifications.calls).toHaveLength(1);
 	});
 
 	it('does not send launch email while the expected launch date is in the future', async () => {
 		await save(true, '2099-01-15');
 
-		expect(dispatchSurveyLaunchNotifications).not.toHaveBeenCalled();
+		expect(launchNotifications.calls).toHaveLength(0);
 	});
 
 	it('reports launch email delivery failure instead of claiming the save succeeded', async () => {
-		vi.mocked(dispatchSurveyLaunchNotifications).mockRejectedValueOnce(new Error('provider unavailable'));
+		launchNotifications.result = { sent: 0, failed: 1, skipped: false };
 
 		const response = await save(true);
 

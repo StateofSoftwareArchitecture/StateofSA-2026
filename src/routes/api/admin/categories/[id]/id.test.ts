@@ -25,6 +25,7 @@ const category = {
 	name: 'Architecture',
 	displayPosition: 2,
 	system: false,
+	skippable: false,
 	normalizedName: 'architecture'
 };
 
@@ -82,6 +83,18 @@ describe('/api/admin/categories/:id', () => {
 		expect(ensureCategories).toHaveBeenCalledWith(databaseInstance, 'main-survey');
 		expect(updateCategory).toHaveBeenCalledWith(databaseInstance, 'category-1', { name: 'Architecture', displayPosition: 2, surveyId: 'main-survey' });
 		expect(vi.mocked(ensureCategories).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(updateCategory).mock.invocationCallOrder[0]);
+	});
+
+	it('updates skippability for an administrator', async () => {
+		const databaseInstance = database();
+		vi.mocked(getDatabase).mockResolvedValue(databaseInstance);
+		vi.mocked(updateCategory).mockResolvedValue({ ...category, skippable: true });
+
+		const response = await PATCH({ params: { id: 'category-1' }, request: request({ skippable: true }), locals: adminLocals } as never);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ category: { ...category, skippable: true } });
+		expect(updateCategory).toHaveBeenCalledWith(databaseInstance, 'category-1', { skippable: true, surveyId: 'main-survey' });
 	});
 
 	it('maps invalid category updates to a bad request', async () => {
