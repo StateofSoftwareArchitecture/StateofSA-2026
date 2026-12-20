@@ -20,12 +20,14 @@ export interface CategoryCreateInput {
 	name: unknown;
 	surveyId?: string;
 	displayPosition?: number;
+	skippable?: unknown;
 }
 
 export interface CategoryUpdateInput {
 	name?: unknown;
 	surveyId?: string;
 	displayPosition?: number;
+	skippable?: unknown;
 }
 
 type Document = Record<string, unknown>;
@@ -71,6 +73,7 @@ function categoryFromDocument(document: Document): Category {
 		name,
 		displayPosition: Number.isInteger(document.displayPosition) ? Number(document.displayPosition) : 0,
 		system: document.system === true,
+		skippable: document.skippable === true,
 		normalizedName: typeof document.normalizedName === 'string'
 			? document.normalizedName
 			: normalizeCategoryKey(name)
@@ -113,6 +116,21 @@ async function migrateQuestionCollection(
 		if (!questionReferencesCategory(question, category, managedCategoryIds)) continue;
 		const filter = questionDocumentFilter(question, surveyId);
 		if (filter) await questions.updateOne(filter, { $set: { categoryId: category.id, category: renamedName } });
+	}
+}
+
+async function updateQuestionSkippability(
+	questions: Collection | undefined,
+	surveyId: string,
+	category: Category,
+	managedCategoryIds: ReadonlySet<string>,
+	skippable: boolean
+): Promise<void> {
+	if (!questions) return;
+	for (const question of await toArray(questions, { surveyId })) {
+		if (!questionReferencesCategory(question, category, managedCategoryIds)) continue;
+		const filter = questionDocumentFilter(question, surveyId);
+		if (filter) await questions.updateOne(filter, { $set: { skippable } });
 	}
 }
 
@@ -437,6 +455,9 @@ export async function createCategory(database: CategoryDatabase, input: Category
 	if (input.displayPosition !== undefined && (!Number.isInteger(input.displayPosition) || input.displayPosition < 0)) {
 		throw new CategoryValidationError('Category display position must be a non-negative integer');
 	}
+	if (input.skippable !== undefined && typeof input.skippable !== 'boolean') {
+		throw new CategoryValidationError('Category skippable flag must be boolean');
+	}
 	await ensureCategories(database, surveyId);
 	const categories = collection(database, 'categories');
 	if (await categories.findOne({ surveyId, normalizedName })) throw new CategoryDuplicateError();
@@ -449,6 +470,7 @@ export async function createCategory(database: CategoryDatabase, input: Category
 		normalizedName,
 		displayPosition,
 		system: false,
+		skippable: input.skippable === true,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -471,10 +493,14 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 	if (input.displayPosition !== undefined && (!Number.isInteger(input.displayPosition) || input.displayPosition < 0)) {
 		throw new CategoryValidationError('Category display position must be a non-negative integer');
 	}
+	if (input.skippable !== undefined && typeof input.skippable !== 'boolean') {
+		throw new CategoryValidationError('Category skippable flag must be boolean');
+	}
 	if (input.name !== undefined && isProtectedCategory(existing)) throw new CategoryProtectedError();
 
 	const renamedName = input.name !== undefined ? input.name.trim() : undefined;
 	const isRename = renamedName !== undefined && renamedName !== existing.name;
+	const skippabilityChanged = input.skippable !== undefined && input.skippable !== existing.skippable;
 	if (renamedName !== undefined) {
 		const duplicate = await categories.findOne({ surveyId: existing.surveyId, normalizedName: normalizeCategoryKey(renamedName) });
 		if (duplicate && String(duplicate.id) !== existing.id) throw new CategoryDuplicateError();
@@ -486,7 +512,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			name: renamedName,
 			normalizedName: normalizeCategoryKey(renamedName)
 		} : {}),
-		...(input.displayPosition !== undefined ? { displayPosition: input.displayPosition } : {})
+		...(input.displayPosition !== undefined ? { displayPosition: input.displayPosition } : {}),
+		...(input.skippable !== undefined ? { skippable: input.skippable } : {})
 	};
 	const scopedFilter = { id: existing.id, surveyId: existing.surveyId };
 	let categoryWriters: string[] = [];
@@ -508,13 +535,19 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			if (duplicateKey(cause)) throw new CategoryDuplicateError();
 			throw cause;
 		}
-		if (isRename) {
+		if (isRename || skippabilityChanged) {
 			const managedCategoryIds = new Set(
 				(await toArray(categories, { surveyId: existing.surveyId }))
 					.map((document) => String(document.id))
 			);
-			await migrateQuestionCollection(collection(database, 'questions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
-			await migrateQuestionCollection(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+			if (isRename) {
+				await migrateQuestionCollection(collection(database, 'questions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+				await migrateQuestionCollection(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+			}
+			if (skippabilityChanged) {
+				await updateQuestionSkippability(collection(database, 'questions'), existing.surveyId, existing, managedCategoryIds, input.skippable as boolean);
+				await updateQuestionSkippability(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, managedCategoryIds, input.skippable as boolean);
+			}
 
 			const surveys = optionalCollection(database, 'surveys');
 			if (surveys) {
@@ -528,7 +561,11 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 						const question = value as Document;
 						if (!questionReferencesCategory(question, existing, managedCategoryIds)) return value;
 						changed = true;
-						return { ...question, categoryId: existing.id, category: renamedName };
+						return {
+							...question,
+							...(isRename ? { categoryId: existing.id, category: renamedName } : {}),
+							...(skippabilityChanged ? { skippable: input.skippable } : {})
+						};
 					});
 					if (!changed) continue;
 					await surveys.updateOne(
@@ -544,7 +581,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			...update,
 			normalizedName: String(update.normalizedName ?? existing.normalizedName),
 			name: String(update.name ?? existing.name),
-			displayPosition: Number(update.displayPosition ?? existing.displayPosition)
+			displayPosition: Number(update.displayPosition ?? existing.displayPosition),
+			skippable: Boolean(update.skippable ?? existing.skippable)
 		};
 	} finally {
 		if (categoryWriters.length) await releaseCategoryWriters(database, categoryWriters, existing.surveyId);
