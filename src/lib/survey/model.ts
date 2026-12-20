@@ -76,6 +76,20 @@ export interface Answer {
 }
 
 export type AnswerMap = Record<string, Answer>;
+export type NumericValidationError = 'invalid' | 'below-minimum' | 'above-maximum';
+
+export function getNumericValidationError(question: SurveyQuestion, answer: Answer | undefined): NumericValidationError | undefined {
+	if (question.type !== 'numeric' || !answer || answer.status !== 'answered') return undefined;
+
+	const rawValue = String(answer.value ?? '').trim();
+	if (!rawValue) return 'invalid';
+
+	const value = Number(rawValue);
+	if (!Number.isFinite(value)) return 'invalid';
+	if (question.min !== undefined && value < question.min) return 'below-minimum';
+	if (question.max !== undefined && value > question.max) return 'above-maximum';
+	return undefined;
+}
 
 export function normalizeShowWhen(showWhen: ShowWhen | undefined): GroupedShowWhenRule | undefined {
 	if (!showWhen) return undefined;
@@ -367,8 +381,7 @@ function hasValidValue(question: SurveyQuestion, answer: Answer): boolean {
 		return Number.isFinite(value) && value >= (question.min ?? 1) && value <= (question.max ?? 5);
 	}
 	if (question.type === 'numeric') {
-		const value = Number(answer.value);
-		return String(answer.value ?? '').trim() !== '' && Number.isFinite(value) && value >= (question.min ?? -Infinity) && value <= (question.max ?? Infinity);
+		return getNumericValidationError(question, answer) === undefined;
 	}
 	if (question.type === 'shortText' && question.numericOnly) {
 		if (!/^\d+$/.test(String(answer.value ?? ''))) return false;
