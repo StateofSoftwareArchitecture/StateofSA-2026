@@ -50,18 +50,33 @@ const questions: SurveyQuestion[] = [
 	}
 ];
 
-function renderPreview() {
+const categories = [
+	{ id: 'category-a', name: 'Category A', skippable: false },
+	{ id: 'web-patterns', name: 'Web / Distributed - Patterns', skippable: true },
+	{ id: 'category-b', name: 'Category B', skippable: false }
+];
+
+const numericQuestion: SurveyQuestion = {
+	id: 'years',
+	category: 'Category A',
+	type: 'numeric',
+	prompt: 'Years of experience',
+	required: true,
+	min: 10,
+	max: 100,
+	page: 0
+};
+
+const numericCategories = [{ id: 'category-a', name: 'Category A', skippable: false }];
+
+function renderPreview(previewQuestions: SurveyQuestion[] = questions, previewCategories = categories) {
 	vi.stubGlobal('scrollTo', vi.fn());
 	return render(SurveyPage, {
 		data: {
 			routeMode: 'preview',
 			expectedLaunchDate: '',
-			questions,
-			categories: [
-				{ id: 'category-a', name: 'Category A', skippable: false },
-				{ id: 'web-patterns', name: 'Web / Distributed - Patterns', skippable: true },
-				{ id: 'category-b', name: 'Category B', skippable: false }
-			],
+			questions: previewQuestions,
+			categories: previewCategories,
 			isAuthenticated: true
 		}
 	} as never);
@@ -127,4 +142,52 @@ it('preserves an answered question when skipping the rest of a category', async 
 	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
 
 	expect((screen.getByRole('textbox', { name: 'Web pattern question' }) as HTMLInputElement).value).toBe('Keep this response');
+});
+it('shows a field-level numeric range error after an invalid answer blocks navigation', async () => {
+	renderPreview([numericQuestion], numericCategories);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const input = screen.getByRole('spinbutton', { name: 'Years of experience' });
+	await fireEvent.input(input, { target: { value: '5' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+
+	expect(screen.getByRole('heading', { level: 2, name: 'Years of experience' })).toBeTruthy();
+	const message = 'Enter a number from 10 to 100.';
+	const error = screen.getByText(message);
+	expect(error).toBeTruthy();
+	expect(input.getAttribute('aria-invalid')).toBe('true');
+	const describedBy = input.getAttribute('aria-describedby');
+	expect(describedBy).toBe('years-numeric-error');
+	expect(document.getElementById(describedBy ?? '')?.textContent).toContain(message);
+});
+
+it.each(['10', '100'])('advances to review for inclusive numeric boundary %s', async (value) => {
+	renderPreview([numericQuestion], numericCategories);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.input(screen.getByRole('spinbutton', { name: 'Years of experience' }), { target: { value } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Review your responses' })).toBeTruthy();
+	expect(screen.queryByText(/Enter a number/)).toBeNull();
+});
+
+it('shows the configured minimum in a one-sided numeric range error', async () => {
+	renderPreview([{ ...numericQuestion, max: undefined }], numericCategories);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.input(screen.getByRole('spinbutton', { name: 'Years of experience' }), { target: { value: '5' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+
+	expect(screen.getByText('Enter a number of at least 10.')).toBeTruthy();
+});
+
+it('shows the configured maximum in a one-sided numeric range error', async () => {
+	renderPreview([{ ...numericQuestion, min: undefined }], numericCategories);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.input(screen.getByRole('spinbutton', { name: 'Years of experience' }), { target: { value: '101' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+
+	expect(screen.getByText('Enter a number no greater than 100.')).toBeTruthy();
 });
