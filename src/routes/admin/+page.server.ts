@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
+import { normalizeSurveyOptions } from '../../lib/survey/model';
 import { ensureCategories, listCategories } from '../../lib/server/categories';
 import { defaultSurveyId, publishedQuestionStatus, publishedSurveyStatuses } from '../../lib/server/admin-documents';
 
@@ -41,7 +42,7 @@ export const load: PageServerLoad = async () => {
 				id: String(question.id), category: normalizeQuestionCategory(question.category), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
-				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
+				required: Boolean(question.required), skippable: question.skippable === true, options: normalizeSurveyOptions(question.options), min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
 				page: question.page, showWhen: question.showWhen, skipWhen: question.skipWhen, status: question.status ?? 'draft'
 			})),
@@ -60,7 +61,7 @@ export const load: PageServerLoad = async () => {
 				id: String(question.id), category: String(question.category ?? ''), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
-				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
+				required: Boolean(question.required), skippable: question.skippable === true, options: normalizeSurveyOptions(question.options), min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
 				page: question.page, showWhen: question.showWhen, status: publishedQuestionStatus
 			}))

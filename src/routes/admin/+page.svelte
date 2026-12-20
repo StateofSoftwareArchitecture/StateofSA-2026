@@ -359,7 +359,7 @@ import {
 			const category = managed.get(key) ?? await ensureManagedCategory(name, createdCategories);
 			if (adminState.locked || categoryMutationPending) throw mutationLockError();
 			managed.set(key, category);
-			assigned.push({ ...question, categoryId: category.id, category: category.name });
+			assigned.push({ ...question, categoryId: category.id, category: category.name, skippable: category.skippable === true });
 		}
 		return assigned;
 	}
@@ -400,6 +400,42 @@ import {
 				return await save();
 			});
 			feedback = saved ? t.categoryUpdated : t.saveFailure;
+		} catch (cause) {
+			feedback = cause instanceof Error ? cause.message : t.categorySaveFailure;
+		} finally {
+			categoryBusy = '';
+		}
+	}
+
+	async function toggleCategorySkippable(category: AdminCategory, skippable: boolean) {
+		if (adminState.locked || categoryMutationPending || categoryMutationQueued || questionMutationPending) {
+			feedback = t.lockedMessage;
+			return;
+		}
+		categoryBusy = `skippable-${category.id}`;
+		try {
+			await persist.enqueue(async () => {
+				categoryMutationPending = true;
+				try {
+					const result = await categoryRequest<{ category: AdminCategory }>(`/api/admin/categories/${encodeURIComponent(category.id)}`, {
+						method: 'PATCH',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ skippable })
+					});
+					const updatedCategory = categoryWithCount(result.category, category.questionCount ?? 0);
+					categories = categories.map((item) => item.id === category.id ? updatedCategory : item);
+					adminState.questions = adminState.questions.map((question) =>
+						getQuestionCategorySelection(question, categories).categoryId === category.id ? { ...question, skippable } : question
+					);
+					adminState.publishedQuestions = adminState.publishedQuestions.map((question) =>
+						getQuestionCategorySelection(question, categories).categoryId === category.id ? { ...question, skippable } : question
+					);
+					if (draft && getQuestionCategorySelection(draft, categories).categoryId === category.id) draft = { ...draft, skippable };
+				} finally {
+					categoryMutationPending = false;
+				}
+			});
+			feedback = t.categoryUpdated;
 		} catch (cause) {
 			feedback = cause instanceof Error ? cause.message : t.categorySaveFailure;
 		} finally {
@@ -1127,13 +1163,14 @@ import {
 					</form>
 					<div class="table-scroll">
 						<table class="category-table">
-							<thead><tr><th>{t.categoryName}</th><th>{t.categoryOrder}</th><th>{t.categoryQuestionCount}</th><th></th></tr></thead>
+							<thead><tr><th>{t.categoryName}</th><th>{t.categoryOrder}</th><th>{t.categoryQuestionCount}</th><th>{t.categorySkippable}</th><th></th></tr></thead>
 							<tbody>
 								{#each categoryRows as category, index (category.id)}
 									<tr>
 										<td><label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} /></td>
 										<td>{category.displayPosition + 1}</td>
 										<td>{category.questionCount ?? 0}</td>
+										<td><input type="checkbox" aria-label={category.name} checked={Boolean(category.skippable)} disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} onchange={(event) => toggleCategorySkippable(category, event.currentTarget.checked)} /></td>
 										<td>
 											<div class="category-row-actions" role="toolbar" aria-label={`${category.name} category actions`}>
 												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || index === 0 || Boolean(categoryBusy)} onclick={() => moveCategory(category.id, -1)}><ArrowUp size={14} aria-hidden="true" />{t.moveUp}</button>
@@ -1144,7 +1181,7 @@ import {
 										</td>
 									</tr>
 								{:else}
-									<tr><td colspan="4"><div class="empty-state"><p>{t.categoryEmpty}</p></div></td></tr>
+									<tr><td colspan="5"><div class="empty-state"><p>{t.categoryEmpty}</p></div></td></tr>
 								{/each}
 							</tbody>
 						</table>
