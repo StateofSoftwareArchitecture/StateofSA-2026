@@ -85,29 +85,35 @@ export function createPutHandler(
 			existingSurvey?.publicationVersion,
 			state.expectedLaunchDate
 		);
-		const publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
-			? toPublishedQuestionDocuments(pagedPublishedQuestions as unknown as Array<Record<string, unknown>>)
-			: [];
+		const wasClosed = existingSurvey?.status === surveyStatuses.closed;
 		const surveyTitle = typeof state.surveyTitle === 'string' && state.surveyTitle.trim()
 			? state.surveyTitle.trim()
 			: defaultSurveyTitle;
+		const surveyFields: Record<string, unknown> = {
+			id: defaultSurveyId,
+			title: { EN: surveyTitle },
+			expectedLaunchDate: state.expectedLaunchDate || null,
+			updatedAt: new Date()
+		};
+		if (!wasClosed) {
+			surveyFields.status = state.surveyPublished ? surveyStatuses.published : surveyStatuses.draft;
+			surveyFields.publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
+				? toPublishedQuestionDocuments(pagedPublishedQuestions as unknown as Array<Record<string, unknown>>)
+				: [];
+			surveyFields.publicationVersion = transition.publicationVersion;
+		}
 
-		await database.collection('surveys').updateOne(
-			{ id: defaultSurveyId },
+		const surveyWrite = await database.collection('surveys').updateOne(
+			existingSurvey ? { id: defaultSurveyId, status: existingSurvey.status } : { id: defaultSurveyId },
 			{
-				$set: {
-					id: defaultSurveyId,
-					title: { EN: surveyTitle },
-					status: state.surveyPublished ? surveyStatuses.published : surveyStatuses.draft,
-					expectedLaunchDate: state.expectedLaunchDate || null,
-					publishedQuestions,
-					publicationVersion: transition.publicationVersion,
-					updatedAt: new Date()
-				},
-				$setOnInsert: { createdAt: new Date() }
+				$set: surveyFields,
+				...(!existingSurvey ? { $setOnInsert: { createdAt: new Date() } } : {})
 			},
-			{ upsert: true }
+			{ upsert: !existingSurvey }
 		);
+		if (existingSurvey && surveyWrite.matchedCount === 0) {
+			return json({ saved: false, error: 'Survey status changed; reload before saving the configuration' }, { status: 409 });
+		}
 
 		if (transition.shouldNotify) {
 			try {

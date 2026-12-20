@@ -1,14 +1,18 @@
 <script lang="ts">
+	import BusyIcon from './BusyIcon.svelte';
+	import { Check } from '@lucide/svelte';
 	import type { TeamMember, TeamMemberInput } from '../team';
 
 	let {
 		member = undefined,
 		administrators = [],
+		saving = false,
 		onsubmit,
 		oncancel
 	}: {
 		member?: TeamMember;
 		administrators?: Array<{ id: string; name: string; email: string }>;
+		saving?: boolean;
 		onsubmit: (input: TeamMemberInput) => void;
 		oncancel?: () => void;
 	} = $props();
@@ -25,6 +29,7 @@
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
+		if (saving) return;
 		onsubmit({ name, bio, ...(accountId ? { accountId } : {}) });
 	}
 </script>
@@ -48,8 +53,8 @@
 	<textarea id="team-member-bio" name="bio" rows="6" bind:value={bio} required></textarea>
 
 	<div class="form-actions">
-		<button class="button primary" type="submit">Save member</button>
-		{#if oncancel}<button class="button secondary" type="button" onclick={oncancel}>Cancel</button>{/if}
+		<button class="button primary busy-button" type="submit" disabled={saving} aria-busy={saving}><BusyIcon busy={saving} icon={Check} />{saving ? 'Saving…' : 'Save member'}</button>
+		{#if oncancel}<button class="button secondary" type="button" disabled={saving} onclick={oncancel}>Cancel</button>{/if}
 	</div>
 </form>
 
@@ -90,5 +95,17 @@
 		display: flex;
 		gap: 12px;
 		margin-top: 8px;
+	}
+
+	.busy-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.busy-button:disabled,
+	.form-actions button:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 </style>

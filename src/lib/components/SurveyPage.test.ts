@@ -69,26 +69,142 @@ function renderPreview() {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
-it('shows one question at a time while keeping category progress grouped', async () => {
+it('keeps configured answer order and scale direction without randomization', async () => {
+	const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'preview',
+			expectedLaunchDate: '',
+			questions: [
+				{
+					id: 'single-order',
+					category: 'Ordering',
+					type: 'single',
+					prompt: 'Single-order question',
+					options: [
+						{ id: 'first', label: 'First' },
+						{ id: 'anchored', label: 'Configured middle', anchor: true },
+						{ id: 'last', label: 'Last' }
+					]
+				},
+				{
+					id: 'multi-order',
+					category: 'Ordering',
+					type: 'multi',
+					prompt: 'Multi-order question',
+					options: [
+						{ id: 'one', label: 'One' },
+						{ id: 'two', label: 'Two' }
+					]
+				},
+				{
+					id: 'scale-order',
+					category: 'Ordering',
+					type: 'scale',
+					prompt: 'Scale-order question',
+					min: 2,
+					max: 4,
+					minLabel: 'Lowest',
+					maxLabel: 'Highest'
+				}
+			] satisfies SurveyQuestion[],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+
+	const singleGroup = screen.getByRole('group', { name: /Single-order question/ });
+	expect(within(singleGroup).getAllByRole('radio').map((input) => (input as HTMLInputElement).value)).toEqual([
+		'first',
+		'anchored',
+		'last'
+	]);
+
+	const multiGroup = screen.getByRole('group', { name: /Multi-order question/ });
+	expect(within(multiGroup).getAllByRole('checkbox').map((input) => (input as HTMLInputElement).id)).toEqual([
+		'multi-order-one',
+		'multi-order-two'
+	]);
+
+	const scaleGroup = screen.getByRole('group', { name: /Scale-order question/ });
+	expect(within(scaleGroup).getAllByRole('radio').map((input) => (input as HTMLInputElement).value)).toEqual(['2', '3', '4']);
+	expect(within(scaleGroup).getByText('Lowest')).toBeTruthy();
+	expect(within(scaleGroup).getByText('Highest')).toBeTruthy();
+	expect(random).not.toHaveBeenCalled();
+});
+
+it('shows a distinct closed-survey message without an expected launch date', () => {
+	render(SurveyPage, {
+		data: {
+			routeMode: 'waiting',
+			expectedLaunchDate: '',
+			surveyClosed: true,
+			questions: [],
+			isAuthenticated: false
+		}
+	} as never);
+
+	expect(screen.getByRole('heading', { name: 'Survey participation is closed.' })).toBeTruthy();
+	expect(screen.getByText('The survey is no longer accepting responses.')).toBeTruthy();
+	expect(screen.queryByText('Expected launch date')).toBeNull();
+});
+
+it('shows every question in a category on one page while keeping category progress grouped', async () => {
 	renderPreview();
 
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
 
+	expect(screen.getByRole('heading', { level: 1, name: 'Category A' })).toBeTruthy();
 	expect(screen.getByRole('textbox', { name: 'Category A first question' })).toBeTruthy();
-	expect(screen.queryByText('Category A second question')).toBeNull();
+	expect(screen.getByRole('textbox', { name: 'Category A second question' })).toBeTruthy();
+	expect(screen.queryByText('Category B question')).toBeNull();
 	expect(screen.queryByRole('button', { name: /skip.*categor/i })).toBeNull();
 	expect(screen.getByText('0 of 2 questions complete')).toBeTruthy();
 
-	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-	expect(screen.getByRole('textbox', { name: 'Category A second question' })).toBeTruthy();
-	expect(screen.queryByText('Category A first question')).toBeNull();
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Category A second question' }), { target: { value: 'Answered out of order' } });
+	expect(screen.getByText('1 of 2 questions complete')).toBeTruthy();
 
 	const navigation = screen.getByRole('navigation', { name: 'Survey categories' });
 	for (const category of ['Category A', 'Web / Distributed - Patterns', 'Category B']) {
 		expect(within(navigation).getAllByText(category, { exact: true })).toHaveLength(1);
 	}
+
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	expect(screen.getByRole('heading', { level: 1, name: 'Web / Distributed - Patterns' })).toBeTruthy();
+});
+
+it('reveals a conditional question in place on the same page when its rule becomes true', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
+	expect(screen.queryByText('Hidden web pattern question')).toBeNull();
+	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Category A first question' }), { target: { value: 'Show the conditional question' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
+	expect(screen.getByRole('textbox', { name: 'Hidden web pattern question' })).toBeTruthy();
+});
+
+it('does not move past a category until every visible question on it is valid', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Web / Distributed - Patterns' })).toBeTruthy();
+	expect(screen.getByRole('alert').textContent).toContain('A few responses need attention');
+	expect(document.querySelector('.question-card.invalid')).toBeTruthy();
+	expect(screen.queryByRole('heading', { level: 1, name: 'Category B' })).toBeNull();
 });
 
 it('skips every question in a configured category, including conditional questions', async () => {
@@ -97,28 +213,87 @@ it('skips every question in a configured category, including conditional questio
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
 	await fireEvent.input(screen.getByRole('textbox', { name: 'Category A first question' }), { target: { value: 'Show the conditional question' } });
 	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
-	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
 	expect(screen.getByRole('heading', { level: 1, name: 'Web / Distributed - Patterns' })).toBeTruthy();
-	expect(screen.queryByText('Hidden web pattern question')).toBeNull();
-	const questionHead = screen.getByRole('heading', { name: 'Web pattern question' }).closest('.question-card-head');
-	expect(questionHead).toBeTruthy();
-	expect(within(questionHead as HTMLElement).getByRole('button', { name: /skip.*categor/i })).toBeTruthy();
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
+	expect(screen.getByRole('textbox', { name: 'Hidden web pattern question' })).toBeTruthy();
 
-	await fireEvent.click(within(questionHead as HTMLElement).getByRole('button', { name: /skip.*categor/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+
 	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
 
 	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
 	expect(screen.getByRole('heading', { level: 1, name: 'Web / Distributed - Patterns' })).toBeTruthy();
-	expect(screen.getByText('This category is marked skipped. You can answer it again before completing the survey.')).toBeTruthy();
+	expect(screen.getByRole('heading', { level: 2, name: 'Web pattern question' })).toBeTruthy();
 	expect(screen.getByRole('heading', { level: 2, name: 'Hidden web pattern question' })).toBeTruthy();
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(2);
+	expect(screen.queryByRole('textbox', { name: 'Web pattern question' })).toBeNull();
+	expect(screen.getByText(/Skipped questions are marked below/)).toBeTruthy();
+});
+
+it('goes to the review page when the last category is skipped', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'preview',
+			expectedLaunchDate: '',
+			questions: [{ id: 'only', category: 'Only category', type: 'shortText', prompt: 'Only question', required: true, skippable: true, page: 0 }],
+			categories: [{ id: 'only-category', name: 'Only category', skippable: true }],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: /review/i })).toBeTruthy();
+	expect(screen.getByText('Only question')).toBeTruthy();
+});
+
+it('lets a participant reopen a single skipped question without reopening the rest', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Category A first question' }), { target: { value: 'Show the conditional question' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
+
+	const reopen = screen.getAllByRole('button', { name: 'Answer this question' });
+	expect(reopen).toHaveLength(2);
+	await fireEvent.click(reopen[0]);
+
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
+	expect(screen.queryByRole('textbox', { name: 'Hidden web pattern question' })).toBeNull();
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(1);
+	expect(screen.getByRole('button', { name: /skip.*categor/i })).toBeTruthy();
+
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Web pattern question' }), { target: { value: 'Answered after skipping' } });
+	// A skipped question still counts as complete for survey flow, so both are done here.
+	expect(document.querySelector('.survey-controls')?.textContent).toContain('2 of 2 questions complete');
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
+});
+
+it('reopens every skipped question in the category with Answer this category', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(1);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Answer this category' }));
+
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(0);
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
 });
 
 it('preserves an answered question when skipping the rest of a category', async () => {
 	renderPreview();
 
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
-	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
 	const input = screen.getByRole('textbox', { name: 'Web pattern question' });
@@ -127,4 +302,6 @@ it('preserves an answered question when skipping the rest of a category', async 
 	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
 
 	expect((screen.getByRole('textbox', { name: 'Web pattern question' }) as HTMLInputElement).value).toBe('Keep this response');
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(0);
+	expect(screen.getByRole('button', { name: /skip.*categor/i })).toBeTruthy();
 });

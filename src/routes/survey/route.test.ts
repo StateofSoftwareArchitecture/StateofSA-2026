@@ -29,7 +29,13 @@ function setupDatabase(
 	survey: Record<string, unknown> | null = { id: 'survey-1', status: 'published', publishedQuestions: [publishedQuestion] },
 	fallbackQuestions: Array<Record<string, unknown>> = [publishedQuestion]
 ) {
-	const surveyCollection = { findOne: vi.fn().mockResolvedValue(survey) };
+	const surveyCollection = {
+		findOne: vi.fn(async (filter: Record<string, unknown>) => {
+			if (!survey) return null;
+			const statusFilter = filter.status as { $in?: string[] } | undefined;
+			return statusFilter?.$in && !statusFilter.$in.includes(String(survey.status)) ? null : survey;
+		})
+	};
 	const questionsCollection = {
 		find: vi.fn(),
 		sort: vi.fn(),
@@ -144,5 +150,16 @@ describe('POST /survey', () => {
 		const unpublished = await POST({ request: request(), locals: participantLocals } as never);
 		expect(unpublished.status).toBe(409);
 		expect(await unpublished.json()).toEqual({ error: 'Survey is not published' });
+	});
+
+	it('rejects submissions when participation has been closed', async () => {
+		const { surveyCollection, submissionsCollection } = setupDatabase({ id: 'survey-1', status: 'closed', publishedQuestions: [publishedQuestion] });
+
+		const response = await POST({ request: request(), locals: participantLocals } as never);
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual({ error: 'Survey is not published' });
+		expect(surveyCollection.findOne).toHaveBeenCalledWith({ id: 'main-survey', status: { $in: ['published', 'active'] } }, { sort: { updatedAt: -1 } });
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
 	});
 });
