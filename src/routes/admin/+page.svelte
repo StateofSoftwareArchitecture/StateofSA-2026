@@ -156,7 +156,8 @@ import {
 	}[activeView]);
 	const activeQuestions = $derived(adminState.questions.filter((question) => question.status !== 'retired'));
 	const draftCount = $derived(adminState.questions.filter((question) => question.status === 'draft').length);
-	const questionMutationLocked = $derived(adminState.locked || categoryMutationPending || categoryMutationQueued || questionMutationPending);
+	const mutationInFlight = $derived(categoryMutationPending || categoryMutationQueued || questionMutationPending);
+	const questionMutationLocked = $derived(adminState.locked || mutationInFlight);
 	const questionCategories = $derived([...categories].sort((left, right) =>
 		left.displayPosition - right.displayPosition || left.name.localeCompare(right.name)
 	));
@@ -286,9 +287,10 @@ import {
 		return !canDeleteCategory({ ...category, questionCount: 0 });
 	}
 
-	function categoryIsInUse(category: AdminCategory): boolean {
-		return categoryHasReferences(category, adminState.questions, draft, categories)
-			|| categoryHasReferences(category, adminState.publishedQuestions, null, categories);
+	function categoryUsageMessage(category: AdminCategory): string | undefined {
+		if (categoryHasReferences(category, adminState.questions, draft, categories)) return t.categoryInUse;
+		if (categoryHasReferences({ ...category, questionCount: 0 }, adminState.publishedQuestions, null, categories)) return t.categoryInPublishedSurvey;
+		return undefined;
 	}
 
 	async function refreshCategories() {
@@ -516,8 +518,9 @@ import {
 			feedback = t.categoryProtected;
 			return;
 		}
-		if (categoryIsInUse(category)) {
-			feedback = t.categoryInUse;
+		const usageMessage = categoryUsageMessage(category);
+		if (usageMessage) {
+			feedback = usageMessage;
 			return;
 		}
 		categoryMutationQueued = true;
@@ -1024,7 +1027,8 @@ import {
 	}
 
 	function toggleLock() {
-		if (questionMutationBlocked()) return;
+		// Only pending operations block this; the lock itself must stay reversible.
+		if (mutationInFlight) return;
 		adminState.locked = !adminState.locked;
 		persist();
 		if (adminState.locked) draft = null;
@@ -1117,7 +1121,7 @@ import {
 			<div class="breadcrumb"><span>{t.workspaceLabel}</span><span aria-hidden="true">/</span><strong>{sectionTitle}</strong></div>
 			<div class="topbar-actions">
 				<span class="save-state">{localChanges ? t.savedToDatabase : t.databaseConnected}</span>
-				<button class={['lock-toggle', { locked: adminState.locked }]} type="button" disabled={questionMutationLocked} aria-pressed={adminState.locked} onclick={toggleLock} title={adminState.locked ? t.locked : t.unlocked}>
+				<button class={['lock-toggle', { locked: adminState.locked }]} type="button" disabled={mutationInFlight} aria-pressed={adminState.locked} onclick={toggleLock} title={adminState.locked ? t.locked : t.unlocked}>
 					{#if adminState.locked}<LockKeyhole size={15} aria-hidden="true" />{:else}<LockKeyholeOpen size={15} aria-hidden="true" />{/if}
 					<span>{adminState.locked ? t.locked : t.unlocked}</span>
 				</button>
@@ -1209,7 +1213,7 @@ import {
 												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || index === 0 || Boolean(categoryBusy)} onclick={() => moveCategory(category.id, -1)}><ArrowUp size={14} aria-hidden="true" />{t.moveUp}</button>
 												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || index === categoryRows.length - 1 || Boolean(categoryBusy)} onclick={() => moveCategory(category.id, 1)}><ArrowDown size={14} aria-hidden="true" />{t.moveDown}</button>
 												<button class="text-action" type="button" disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} onclick={() => renameCategory(category)}><Check size={14} aria-hidden="true" />{t.renameCategory}</button>
-												<button class="text-action danger-action" type="button" disabled={adminState.locked || Boolean(categoryBusy) || categoryIsProtected(category)} title={categoryIsProtected(category) ? t.categoryProtected : categoryIsInUse(category) ? t.categoryInUse : undefined} onclick={() => deleteCategory(category)}><X size={14} aria-hidden="true" />{t.deleteCategory}</button>
+												<button class="text-action danger-action" type="button" disabled={adminState.locked || Boolean(categoryBusy) || categoryIsProtected(category)} title={categoryIsProtected(category) ? t.categoryProtected : categoryUsageMessage(category)} onclick={() => deleteCategory(category)}><X size={14} aria-hidden="true" />{t.deleteCategory}</button>
 											</div>
 										</td>
 									</tr>

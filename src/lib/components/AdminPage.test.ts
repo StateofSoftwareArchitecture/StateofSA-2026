@@ -299,6 +299,22 @@ afterEach(() => {
 		expect(screen.getAllByRole('button', { name: /migrated prompt/ })[0]).toBeTruthy();
 	});
 
+	it('lets an administrator unlock the configuration after locking it', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response({ saved: true })));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		const lockToggle = screen.getByRole('button', { name: 'Unlocked' });
+
+		await fireEvent.click(lockToggle);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Locked' }).getAttribute('aria-pressed')).toBe('true'));
+		expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(false);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Locked' }));
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Unlocked' }).getAttribute('aria-pressed')).toBe('false'));
+		const saves = callsFor(fetchMock, 'PUT').map(([, init]) => JSON.parse(String(init?.body)).locked);
+		expect(saves).toEqual([true, false]);
+	});
+
 	it('blocks category deletion when a published snapshot references it', async () => {
 		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
 		vi.stubGlobal('fetch', fetchMock);
@@ -313,7 +329,7 @@ afterEach(() => {
 		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
 
 		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
-		expect(screen.getByRole('status').textContent).toContain('Categories with questions cannot be deleted.');
+		expect(screen.getByRole('status').textContent).toContain('Publish survey updates to refresh it');
 	});
 
 	it('registers the sample category before persisting sample questions', async () => {

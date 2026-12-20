@@ -316,6 +316,7 @@ export const adminUi = {
 	categorySaveFailure: 'Category change could not be saved. Try again.',
 	categoryProtected: 'The Uncategorized category cannot be deleted.',
 	categoryInUse: 'Categories with questions cannot be deleted.',
+	categoryInPublishedSurvey: 'The published survey still lists questions in this category. Publish survey updates to refresh it, then delete the category.',
 	categoryEmpty: 'No categories have been created yet.',
 	questionRequired: 'Required item',
 	questionDescription: 'Informational text',

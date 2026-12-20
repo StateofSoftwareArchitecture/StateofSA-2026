@@ -52,6 +52,8 @@ export class CategoryProtectedError extends CategoryError {
 	}
 }
 
+export const categoryInPublishedSurveyMessage = 'The published survey still lists questions in this category. Publish survey updates to refresh it, then delete the category.';
+
 export class CategoryInUseError extends CategoryError {
 	constructor(message = 'The category is in use by one or more questions') {
 		super('category-in-use', message);

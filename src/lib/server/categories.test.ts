@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CategoryDuplicateError,
 	CategoryInUseError,
+	categoryInPublishedSurveyMessage,
 	CategoryNotFoundError,
 	CategoryProtectedError,
 	CategoryValidationError
@@ -422,6 +423,17 @@ describe('category CRUD', () => {
 		collections.publishedQuestions.documents.push({ surveyId, id: 'published-q1', categoryId: inUse.id, category: 'Practice' });
 
 		await expect(deleteCategory(database as never, inUse.id)).rejects.toBeInstanceOf(CategoryInUseError);
+	});
+
+	it('explains whether live questions or only the published survey block a deletion', async () => {
+		const { database, collections } = createDatabase();
+		const live = await createCategory(database as never, { surveyId, name: 'Live' });
+		const stale = await createCategory(database as never, { surveyId, name: 'Stale' });
+		collections.questions.documents.push({ surveyId, id: 'q-live', categoryId: live.id, category: 'Live' });
+		collections.publishedQuestions.documents.push({ surveyId, id: 'q-stale', categoryId: stale.id, category: 'Stale' });
+
+		await expect(deleteCategory(database as never, live.id)).rejects.toThrow('The category is in use by one or more questions');
+		await expect(deleteCategory(database as never, stale.id)).rejects.toThrow(categoryInPublishedSurveyMessage);
 	});
 
 	it('rejects deletion while a published snapshot retains a legacy category name', async () => {

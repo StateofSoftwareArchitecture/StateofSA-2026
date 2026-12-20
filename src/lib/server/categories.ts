@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import {
 	CategoryDuplicateError,
 	CategoryInUseError,
+	categoryInPublishedSurveyMessage,
 	CategoryNotFoundError,
 	CategoryProtectedError,
 	CategoryValidationError,
@@ -173,14 +174,16 @@ async function surveyContainsCategory(
 	});
 }
 
-async function categoryHasReferences(database: CategoryDatabase, category: Category): Promise<boolean> {
+// Live questions and the published snapshot are reported separately because the administrator fixes them differently.
+async function categoryReferenceSource(database: CategoryDatabase, category: Category): Promise<'questions' | 'published' | null> {
 	const managedCategoryIds = new Set(
 		(await toArray(collection(database, 'categories'), { surveyId: category.surveyId }))
 			.map((document) => String(document.id))
 	);
-	return await categoryIsReferenced(optionalCollection(database, 'questions'), category, managedCategoryIds)
-		|| await categoryIsReferenced(optionalCollection(database, 'publishedQuestions'), category, managedCategoryIds)
-		|| await surveyContainsCategory(database, category, managedCategoryIds);
+	if (await categoryIsReferenced(optionalCollection(database, 'questions'), category, managedCategoryIds)) return 'questions';
+	if (await categoryIsReferenced(optionalCollection(database, 'publishedQuestions'), category, managedCategoryIds)
+		|| await surveyContainsCategory(database, category, managedCategoryIds)) return 'published';
+	return null;
 }
 
 async function categoryReferenceIds(
@@ -613,7 +616,8 @@ export async function deleteCategory(database: CategoryDatabase, id: string, sur
 
 	let deletionAttempted = false;
 	try {
-		if (await categoryHasReferences(database, category)) throw new CategoryInUseError();
+		const source = await categoryReferenceSource(database, category);
+		if (source) throw new CategoryInUseError(source === 'published' ? categoryInPublishedSurveyMessage : undefined);
 		deletionAttempted = true;
 		const result = await categories.deleteOne({ ...filter, deletingAt: { $exists: true } });
 		if (result.deletedCount !== 1) throw new CategoryNotFoundError();
