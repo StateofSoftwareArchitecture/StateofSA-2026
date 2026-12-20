@@ -1,10 +1,11 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
+import { assignPagesByCategory } from '../../../../lib/admin/admin-model';
 import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
 import { dispatchSurveyLaunchNotifications } from '../../../../lib/email/launch-notifications';
 import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
-import { acquireCategoryWriters, canonicalizeCategoryReferences, releaseCategoryWriters } from '../../../../lib/server/categories';
+import { acquireCategoryWriters, canonicalizeCategoryReferences, listCategories, releaseCategoryWriters } from '../../../../lib/server/categories';
 
 export const PUT: RequestHandler = async ({ request }) => {
 	const state = await request.json();
@@ -35,7 +36,13 @@ export const PUT: RequestHandler = async ({ request }) => {
 		);
 	}
 	try {
-		for (const [index, question] of canonicalQuestions.entries()) {
+		// Assign page numbers from category display order so the survey groups questions into sections by category.
+		const categories = await listCategories(database, defaultSurveyId);
+		type QuestionLike = import('../../../../lib/survey/model').SurveyQuestion;
+		const pagedQuestions = assignPagesByCategory(canonicalQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
+		const pagedPublishedQuestions = assignPagesByCategory(canonicalPublishedQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
+
+		for (const [index, question] of pagedQuestions.entries()) {
 		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
 		const unset = Object.fromEntries(['showWhen', 'skipWhen'].filter((field) => !(field in document)).map((field) => [field, '']));
 		// The filter must match the unique index (surveyId, id) so MongoDB retries instead of failing when two saves insert the same question at once.
@@ -74,7 +81,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 			state.expectedLaunchDate
 		);
 		const publishedQuestions = state.surveyPublished && Array.isArray(state.publishedQuestions)
-			? toPublishedQuestionDocuments(canonicalPublishedQuestions)
+			? toPublishedQuestionDocuments(pagedPublishedQuestions as unknown as Array<Record<string, unknown>>)
 			: [];
 		const surveyTitle = typeof state.surveyTitle === 'string' && state.surveyTitle.trim()
 			? state.surveyTitle.trim()
