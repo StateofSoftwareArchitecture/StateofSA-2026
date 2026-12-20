@@ -46,6 +46,8 @@
 		moveQuestion,
 		normalizeQuestionCategory,
 		questionCategoryName,
+		questionCsvColumns,
+		questionsToExportRows,
 		reconcileCentralAnswerUsage,
 		renameQuestionCategory,
 		setQuestionCategory,
@@ -873,6 +875,18 @@ import {
 		persist();
 	}
 
+	function exportQuestionsCsv() {
+		const rows = questionsToExportRows(adminState.questions, categories);
+		const csv = Papa.unparse(rows, { columns: questionCsvColumns as string[] });
+		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = 'question-configuration.csv';
+		link.click();
+		URL.revokeObjectURL(url);
+	}
+
 	async function importCsv(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
@@ -886,33 +900,42 @@ import {
 				if (adminState.locked || categoryMutationPending) throw mutationLockError();
 				const parsed = Papa.parse<ImportRow>(csvText, { header: true, skipEmptyLines: 'greedy', transformHeader: (header) => header.trim().toLowerCase() });
 				const issues: string[] = parsed.errors.map((error) => `row ${(error.row ?? 0) + 1}: ${error.message}`);
-				const existingIds = new Set(adminState.questions.map((question) => question.id));
+					const existingById = new Map(adminState.questions.map((question) => [question.id, question]));
 				const staged: AdminQuestion[] = [];
+					const seenIds = new Set<string>();
 				const lastPage = Math.max(-1, ...adminState.questions.map((question) => question.page ?? -1)) + 1;
 				for (const [index, row] of parsed.data.entries()) {
 					const id = row.id?.trim() ?? '';
 					const type = row.type?.trim() as QuestionType;
 					const rawMax = row.max?.trim();
 					const max = type === 'multi' && rawMax ? Number(rawMax) : undefined;
-					if (!id) issues.push(`row ${index + 2}: missing id`);
-					if (existingIds.has(id) || staged.some((question) => question.id === id)) issues.push(`row ${index + 2}: duplicate id ${id}`);
+						if (!id) { issues.push(`row ${index + 2}: missing id`); continue; }
+						if (seenIds.has(id)) { issues.push(`row ${index + 2}: duplicate id ${id}`); continue; }
+						seenIds.add(id);
 					if (!questionTypes.includes(type)) issues.push(`row ${index + 2}: ${t.unsupportedType} ${row.type ?? ''}`);
-					const options = (row.options ?? '').split('|').map((label, optionIndex) => ({ id: `import-${id}-${optionIndex + 1}`, label: label.trim() })).filter((option) => option.label);
+						const existing = existingById.get(id);
+						const existingOptions = existing?.options ?? [];
+						const rawLabels = (row.options ?? '').split('|').map((label) => label.trim()).filter(Boolean);
+						const options = rawLabels.map((label, optionIndex) => {
+							const match = existingOptions.find((option) => option.label === label);
+							return match ? { ...match } : { id: `import-${id}-${optionIndex + 1}`, label };
+						});
 					const question: AdminQuestion = {
+							...(existing ?? {}),
 						id,
-						category: row.category?.trim() || 'Imported',
+							category: row.category?.trim() || existing?.category || 'Imported',
 						type: questionTypes.includes(type) ? type : 'shortText',
 						prompt: row.prompt?.trim() ?? '',
 						required: row.required?.trim().toLowerCase() === 'true',
 						options,
 						...(max === undefined ? {} : { max }),
-						page: lastPage,
-						status: 'draft'
+							page: existing?.page ?? lastPage,
+							status: existing?.status ?? 'draft'
 					};
 					issues.push(...validateQuestion(question).map((issue) => `row ${index + 2}: ${issue}`));
 					staged.push(question);
 				}
-				const pipedIssues = validateImportedPipedPrompts(staged, adminState.questions);
+					const pipedIssues = validateImportedPipedPrompts(staged, adminState.questions.filter((question) => !seenIds.has(question.id)));
 				for (const [index, rowIssues] of pipedIssues.entries()) {
 					issues.push(...rowIssues.map((issue) => `row ${index + 2}: ${issue}`));
 				}
@@ -921,15 +944,22 @@ import {
 				}
 				const managedStaged = await assignManagedCategories(staged, createdCategories);
 				if (adminState.locked || categoryMutationPending) throw mutationLockError();
-				const currentQuestions = adminState.questions;
-				const existingQuestionIds = new Set(currentQuestions.map((question) => question.id));
-				const added = managedStaged.filter((question) => !existingQuestionIds.has(question.id));
-				adminState.questions = [...currentQuestions, ...added];
+					const beforeQuestions = adminState.questions;
+					let addedCount = 0;
+					let updatedCount = 0;
+					const merged = beforeQuestions.map((question) => {
+						const replacement = managedStaged.find((item) => item.id === question.id);
+						if (replacement) { updatedCount++; return replacement; }
+						return question;
+					});
+					const added = managedStaged.filter((question) => !existingById.has(question.id));
+					addedCount = added.length;
+					adminState.questions = [...merged, ...added];
 				if (!(await save())) {
-					adminState.questions = adminState.questions.filter((question) => !added.some((item) => item.id === question.id));
-					return { saved: false as const, invalid: false as const, count: added.length };
+						adminState.questions = beforeQuestions;
+						return { saved: false as const, invalid: false as const, addedCount, updatedCount };
 				}
-				return { saved: true as const, count: added.length };
+					return { saved: true as const, addedCount, updatedCount };
 			});
 			if (!saved.saved) {
 				if (saved.invalid) {
@@ -942,7 +972,10 @@ import {
 				importReport = `${t.importFailure} ${message}`;
 				return;
 			}
-			importReport = `${t.importSuccess} ${t.importRows}: ${saved.count}`;
+			const parts = [];
+			if (saved.addedCount) parts.push(`${t.importRows}: ${saved.addedCount}`);
+			if (saved.updatedCount) parts.push(`${t.importUpdated}: ${saved.updatedCount}`);
+			importReport = `${t.importSuccess} ${parts.join(' · ')}`;
 		} catch (cause) {
 			const message = cause instanceof Error ? cause.message : t.categorySaveFailure;
 			await rollbackManagedCategories(createdCategories);
@@ -1155,7 +1188,7 @@ import {
 				{#if adminState.locked}<div class="lock-banner" role="status"><LockKeyhole size={16} aria-hidden="true" /><span>{t.lockedMessage}</span></div>{/if}
 				<div class="question-toolbar">
 					<div class="segmented" aria-label="Question view"><button class={{ active: questionMode === 'list' }} type="button" aria-pressed={questionMode === 'list'} onclick={() => questionMode = 'list'}><ListChecks size={15} aria-hidden="true" />{t.questionList}</button><button class={{ active: questionMode === 'flow' }} type="button" aria-pressed={questionMode === 'flow'} onclick={() => questionMode = 'flow'}><GitBranch size={15} aria-hidden="true" />{t.questionFlow}</button></div>
-					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="filter-field" for="question-category">{t.questionCategory}<select id="question-category" value={questionCategory} onchange={(event) => questionCategory = event.currentTarget.value}><option value="">{t.allCategories}</option>{#each questionCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={questionMutationLocked} /></label><button class="action-button secondary-action" type="button" disabled={questionMutationLocked} onclick={previewSurvey}><Eye size={15} aria-hidden="true" />{t.previewSurvey}</button><button class="action-button primary-action small-screen-create" type="button" disabled={questionMutationLocked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
+					<div class="question-toolbar-actions"><div class="search-field"><Search size={16} aria-hidden="true" /><label class="sr-only" for="question-search">{t.searchQuestions}</label><input id="question-search" type="search" placeholder={t.searchQuestions} bind:value={questionSearch} /></div><label class="filter-field" for="question-category">{t.questionCategory}<select id="question-category" value={questionCategory} onchange={(event) => questionCategory = event.currentTarget.value}><option value="">{t.allCategories}</option>{#each questionCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label><button class="action-button secondary-action" type="button" onclick={exportQuestionsCsv} disabled={adminState.questions.length === 0}><Download size={15} aria-hidden="true" />{t.exportQuestionsCsv}</button><label class="action-button secondary-action import-button"><Upload size={15} aria-hidden="true" />{t.importCsv}<input class="sr-only" type="file" accept=".csv,text/csv" onchange={importCsv} disabled={questionMutationLocked} /></label><button class="action-button secondary-action" type="button" disabled={questionMutationLocked} onclick={previewSurvey}><Eye size={15} aria-hidden="true" />{t.previewSurvey}</button><button class="action-button primary-action small-screen-create" type="button" disabled={questionMutationLocked} onclick={createQuestion}><Plus size={16} aria-hidden="true" />{t.newQuestion}</button></div>
 				</div>
 				<p class="import-help">{t.importHelp}</p>
 				{#if importReport}<div class={['import-report', { 'import-error': importReport.startsWith(t.importFailure) }]} role="status"><span>{importReport}</span><button type="button" aria-label="Dismiss import report" onclick={() => importReport = ''}><X size={15} aria-hidden="true" /></button></div>{/if}

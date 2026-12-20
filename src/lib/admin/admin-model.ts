@@ -390,6 +390,33 @@ export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string
 	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
 }
 
+export interface QuestionCsvRow {
+	id: string;
+	category: string;
+	type: string;
+	prompt: string;
+	required: string;
+	options: string;
+	max: string;
+}
+
+export const questionCsvColumns: (keyof QuestionCsvRow)[] = ['id', 'category', 'type', 'prompt', 'required', 'options', 'max'];
+
+export function questionsToExportRows(
+	questions: readonly SurveyQuestion[],
+	categories: readonly AdminCategory[]
+): QuestionCsvRow[] {
+	return questions.map((question) => ({
+		id: question.id,
+		category: questionCategoryName(question, categories),
+		type: question.type,
+		prompt: question.prompt,
+		required: question.required ? 'true' : 'false',
+		options: (question.options ?? []).map((option) => option.label).join('|'),
+		max: question.type === 'multi' && question.max ? String(question.max) : ''
+	}));
+}
+
 export function resolveQuestionCategoryId(category: string | undefined, categories: readonly AdminCategory[]): string {
 	const value = category?.trim() ?? '';
 	if (!value) return '';
