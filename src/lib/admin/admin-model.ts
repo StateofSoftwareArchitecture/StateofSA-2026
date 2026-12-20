@@ -427,6 +427,8 @@ export function questionsToExportRows(
 		options: (question.options ?? []).map((option) => option.label).join('|'),
 		max: question.type === 'multi' && question.max ? String(question.max) : ''
 	}));
+}
+
 // Assigns a page number to each question based on its category's display position.
 // Questions in the same category share the same page, so the survey UI groups them into one section.
 export function assignPagesByCategory<T extends SurveyQuestion>(
