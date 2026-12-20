@@ -23,7 +23,8 @@ describe('category model', () => {
 			name: 'Uncategorized',
 			normalizedName: 'uncategorized',
 			displayPosition: 0,
-			system: true
+			system: true,
+			skippable: false
 		};
 		const userCategory: Category = { ...uncategorized, id: 'practice-id', name: 'Practice', normalizedName: 'practice', system: false };
 		const fakeSystemCategory: Category = { ...uncategorized, id: 'other-system-id', name: 'Practice', normalizedName: 'practice' };

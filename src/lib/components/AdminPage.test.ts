@@ -8,6 +8,7 @@ type Category = {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable?: boolean;
 	questionCount?: number;
 };
 
@@ -39,8 +40,8 @@ type FetchMock = { mock: { calls: FetchCall[] } };
 
 const uncategorized: Category = { id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true };
 
-function category(id: string, name: string, displayPosition: number): Category {
-	return { id, name, displayPosition, system: false };
+function category(id: string, name: string, displayPosition: number, skippable = false): Category {
+	return { id, name, displayPosition, system: false, skippable };
 }
 
 function question(id: string, categoryName: string, categoryId: string): Question {
@@ -184,6 +185,28 @@ afterEach(() => {
 		expect(callsFor(fetchMock, 'GET')).toHaveLength(1);
 		const patchBodies = callsFor(fetchMock, 'PATCH').map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { displayPosition: number });
 		expect(patchBodies.map((body) => body.displayPosition)).toEqual([2, 1, 1]);
+	});
+
+	it('persists the category skippable checkbox', async () => {
+		const categories = [uncategorized, category('practice', 'Practice', 1)];
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).endsWith('/categories/practice') && init?.method === 'PATCH') {
+				return Promise.resolve(response({ category: { ...categories[1], skippable: true } }));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		const checkbox = within(practiceRow as HTMLTableRowElement).getByRole('checkbox', { name: 'Practice' });
+		await fireEvent.click(checkbox);
+
+		await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+		const body = JSON.parse(String((callsFor(fetchMock, 'PATCH')[0]![1] as RequestInit).body)) as { skippable: boolean };
+		expect(body).toEqual({ skippable: true });
 	});
 
 	it('clears the active question category filter after deleting that category', async () => {

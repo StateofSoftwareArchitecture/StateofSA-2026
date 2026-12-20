@@ -45,6 +45,7 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 		prompt: { EN: localizedText(question.prompt) },
 		description: question.description ? { EN: localizedText(question.description) } : undefined,
 		required: Boolean(question.required),
+		skippable: Boolean(question.skippable),
 		displayPosition,
 		status: question.status ?? surveyStatuses.draft,
 		category: normalizeQuestionCategory(question.category),

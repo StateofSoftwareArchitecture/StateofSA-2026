@@ -23,7 +23,7 @@ const publishedQuestion: {
 	surveyId: 'main-survey'
 };
 const draftQuestion = { ...publishedQuestion, prompt: { EN: 'Draft text' } };
-type SurveyRouteResult = { routeMode: string; questions: Array<{ prompt: string }> };
+type SurveyRouteResult = { routeMode: string; questions: Array<{ prompt: string; skippable?: boolean }> };
 
 function setupDatabase() {
 	listCategories.mockResolvedValue([]);
@@ -74,6 +74,7 @@ describe('survey publication route', () => {
 			name: 'Architecture',
 			displayPosition: 1,
 			system: false,
+			skippable: true,
 			normalizedName: 'architecture'
 		}]);
 		publishedQuestion.category = 'Legacy category';
@@ -86,6 +87,6 @@ describe('survey publication route', () => {
 			questions: Array<{ category: string; categoryId?: string }>
 		};
 
-		expect(participant.questions[0]).toMatchObject({ category: 'Architecture', categoryId: 'category-1' });
+		expect(participant.questions[0]).toMatchObject({ category: 'Architecture', categoryId: 'category-1', skippable: true });
 	});
 });

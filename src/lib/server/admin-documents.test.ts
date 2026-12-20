@@ -47,8 +47,14 @@ describe('admin document mapping', () => {
 	});
 	it('creates published question documents with the main survey identity', () => {
 		expect(toPublishedQuestionDocuments([{ id: 'q1', type: 'shortText', prompt: 'Draft', status: 'draft' }])).toEqual([
-			{ id: 'q1', type: 'shortText', prompt: { EN: 'Draft' }, status: 'published', category: 'Uncategorized', surveyId: 'main-survey', required: false, displayPosition: 0 }
+			{ id: 'q1', type: 'shortText', prompt: { EN: 'Draft' }, status: 'published', category: 'Uncategorized', surveyId: 'main-survey', required: false, skippable: false, displayPosition: 0 }
 		]);
+	});
+
+	it('persists skippable state when saving question documents', () => {
+		const document = toQuestionDocument({ id: 'q1', type: 'shortText', prompt: 'Question', skippable: true }, 0);
+
+		expect(document).toMatchObject({ id: 'q1', skippable: true });
 	});
 
 	it('preserves legacy and expanded display rules when saving questions', () => {

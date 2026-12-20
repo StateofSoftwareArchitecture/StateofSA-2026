@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createConfiguredEmailProvider, ResendEmailProvider } from './provider';
+import { createConfiguredEmailDeliveryAdapter, ResendEmailDeliveryAdapter } from './adapters/resend-email-delivery-adapter';
 
 afterEach(() => {
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
 });
 
-describe('configured email provider', () => {
+describe('configured email delivery adapter', () => {
 	it('does not dispatch when email delivery is not configured', () => {
 		vi.stubEnv('EMAIL_PROVIDER', '');
 
-		expect(createConfiguredEmailProvider()).toBeNull();
+		expect(createConfiguredEmailDeliveryAdapter()).toBeNull();
 	});
 
 	it('sends through Resend using the configured sender and API key', async () => {
@@ -20,8 +20,8 @@ describe('configured email provider', () => {
 		const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'resend-message-1' }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		const provider = createConfiguredEmailProvider();
-		await expect(provider?.send({ to: 'participant@example.com', subject: 'Survey live', html: '<p>Live</p>' })).resolves.toEqual({
+		const adapter = createConfiguredEmailDeliveryAdapter();
+		await expect(adapter?.send({ to: 'participant@example.com', subject: 'Survey live', html: '<p>Live</p>' })).resolves.toEqual({
 			messageId: 'resend-message-1'
 		});
 		expect(fetchMock).toHaveBeenCalledWith(
@@ -36,7 +36,7 @@ describe('configured email provider', () => {
 	it('passes a stable idempotency key to the provider request', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'resend-message-2' }));
 		vi.stubGlobal('fetch', fetchMock);
-		const provider = new ResendEmailProvider('re_test_key', 'State of SA <survey@example.com>');
+		const adapter = new ResendEmailDeliveryAdapter('re_test_key', 'State of SA <survey@example.com>');
 		const message = {
 			to: 'participant@example.com',
 			subject: 'Survey live',
@@ -44,7 +44,7 @@ describe('configured email provider', () => {
 			idempotencyKey: 'main-survey:publication:1:google-account'
 		};
 
-		await provider.send(message as never);
+		await adapter.send(message as never);
 
 		expect(fetchMock).toHaveBeenCalledWith(
 			'https://api.resend.com/emails',
@@ -61,9 +61,9 @@ describe('configured email provider', () => {
 			return promise;
 		});
 		vi.stubGlobal('fetch', fetchMock);
-		const Provider = ResendEmailProvider as unknown as new (apiKey: string, from: string, endpoint: string, timeoutMs: number) => ResendEmailProvider;
-		const provider = new Provider('re_test_key', 'State of SA <survey@example.com>', 'https://email.test/send', 5);
+		const Adapter = ResendEmailDeliveryAdapter as unknown as new (apiKey: string, from: string, endpoint: string, timeoutMs: number) => ResendEmailDeliveryAdapter;
+		const adapter = new Adapter('re_test_key', 'State of SA <survey@example.com>', 'https://email.test/send', 5);
 
-		await expect(provider.send({ to: 'participant@example.com', subject: 'Survey live', html: '<p>Live</p>' })).rejects.toThrow(/timed out/i);
+		await expect(adapter.send({ to: 'participant@example.com', subject: 'Survey live', html: '<p>Live</p>' })).rejects.toThrow(/timed out/i);
 	});
 });

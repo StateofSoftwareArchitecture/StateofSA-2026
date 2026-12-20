@@ -23,9 +23,49 @@ import {
 	updateQuestion,
 	validateImportedPipedPrompts,
 	validateQuestion,
-	collectQuestionValidationIssues
+	collectQuestionValidationIssues,
+	questionsToExportRows,
+	questionCsvColumns
 } from './admin-model';
 import type { SurveyQuestion } from '../survey/model';
+
+describe('questionsToExportRows', () => {
+	const categories = [
+		{ id: 'context', name: 'Context', displayPosition: 0, system: false },
+		{ id: 'practice', name: 'Practice', displayPosition: 1, system: false }
+	];
+
+	it('produces rows with the exact columns the import expects', () => {
+		expect(questionCsvColumns).toEqual(['id', 'category', 'type', 'prompt', 'required', 'options', 'max']);
+	});
+
+	it('serializes questions into the import-compatible CSV row format', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'q1', category: 'Context', categoryId: 'context', type: 'single', prompt: 'What is your role?', required: true, options: [{ id: 'a', label: 'Architect' }, { id: 'b', label: 'Developer' }] },
+			{ id: 'q2', category: 'Practice', categoryId: 'practice', type: 'multi', prompt: 'Which tools?', required: false, options: [{ id: 'c', label: 'UML' }], max: 3 },
+			{ id: 'q3', category: 'Context', categoryId: 'context', type: 'essay', prompt: 'Describe your work', required: false }
+		];
+
+		const rows = questionsToExportRows(questions, categories);
+
+		expect(rows).toEqual([
+			{ id: 'q1', category: 'Context', type: 'single', prompt: 'What is your role?', required: 'true', options: 'Architect|Developer', max: '' },
+			{ id: 'q2', category: 'Practice', type: 'multi', prompt: 'Which tools?', required: 'false', options: 'UML', max: '3' },
+			{ id: 'q3', category: 'Context', type: 'essay', prompt: 'Describe your work', required: 'false', options: '', max: '' }
+		]);
+	});
+
+	it('only includes max for multi questions', () => {
+		const questions: SurveyQuestion[] = [
+			{ id: 'q1', category: 'Context', categoryId: 'context', type: 'scale', prompt: 'Rate', min: 1, max: 5 }
+		];
+
+		const rows = questionsToExportRows(questions, categories);
+
+		expect(rows[0].max).toBe('');
+	});
+});
+
 describe('advanced question administration', () => {
 	it('collects readable structured issues for active questions', () => {
 		const questions: SurveyQuestion[] = [

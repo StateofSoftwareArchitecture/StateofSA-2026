@@ -38,16 +38,18 @@ export interface AdminCategory {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable?: boolean;
 	questionCount?: number;
 }
 
 export interface QuestionCategorySelection {
 	categoryId?: string;
 	category: string;
+	skippable?: boolean;
 }
 
 export function getQuestionCategorySelection(
-	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	question: Pick<SurveyQuestion, 'category' | 'categoryId' | 'skippable'>,
 	categories: readonly AdminCategory[]
 ): QuestionCategorySelection {
 	const byId = question.categoryId?.trim() ? categories.find((category) => category.id === question.categoryId?.trim()) : undefined;
@@ -56,8 +58,16 @@ export function getQuestionCategorySelection(
 	const fallback = categories.find((category) => normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized') ?? categories[0];
 	const selected = byId ?? byName ?? fallback;
 	return selected
-		? { categoryId: selected.id, category: selected.name }
-		: { categoryId: question.categoryId?.trim() || undefined, category: normalizedLegacyName };
+		? {
+			categoryId: selected.id,
+			category: selected.name,
+			...(selected.skippable === undefined ? {} : { skippable: selected.skippable })
+		}
+		: {
+			categoryId: question.categoryId?.trim() || undefined,
+			category: normalizedLegacyName,
+			...(question.skippable === undefined ? {} : { skippable: question.skippable })
+		};
 }
 
 export function questionCategoryName(
@@ -81,7 +91,9 @@ export function setQuestionCategory<T extends SurveyQuestion>(
 	categories: readonly AdminCategory[]
 ): T {
 	const selected = categories.find((category) => category.id === categoryId);
-	return selected ? { ...question, categoryId: selected.id, category: selected.name } : question;
+	return selected
+		? { ...question, categoryId: selected.id, category: selected.name, skippable: selected.skippable === true }
+		: question;
 }
 
 export function questionReferencesCategory(
@@ -388,6 +400,33 @@ function validateConditionShape(condition: ShowWhenCondition): string[] {
 export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string }>(questions: T[], draftId: string | undefined): T[] {
 	const draftIndex = questions.findIndex((question) => question.id === draftId);
 	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
+}
+
+export interface QuestionCsvRow {
+	id: string;
+	category: string;
+	type: string;
+	prompt: string;
+	required: string;
+	options: string;
+	max: string;
+}
+
+export const questionCsvColumns: (keyof QuestionCsvRow)[] = ['id', 'category', 'type', 'prompt', 'required', 'options', 'max'];
+
+export function questionsToExportRows(
+	questions: readonly SurveyQuestion[],
+	categories: readonly AdminCategory[]
+): QuestionCsvRow[] {
+	return questions.map((question) => ({
+		id: question.id,
+		category: questionCategoryName(question, categories),
+		type: question.type,
+		prompt: question.prompt,
+		required: question.required ? 'true' : 'false',
+		options: (question.options ?? []).map((option) => option.label).join('|'),
+		max: question.type === 'multi' && question.max ? String(question.max) : ''
+	}));
 }
 
 // Assigns a page number to each question based on its category's display position.

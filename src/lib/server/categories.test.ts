@@ -233,6 +233,43 @@ describe('category CRUD', () => {
 		await expect(createCategory(database as never, { surveyId, name: ' practice ' })).rejects.toBeInstanceOf(CategoryDuplicateError);
 	});
 
+	it('persists the skippable category flag and defaults it to false', async () => {
+		const { database } = createDatabase();
+		const required = await createCategory(database as never, { surveyId, name: 'About You' });
+		const optional = await createCategory(database as never, { surveyId, name: 'Web / Distributed - Patterns', skippable: true });
+
+		expect(required.skippable).toBe(false);
+		expect(optional.skippable).toBe(true);
+
+		const updated = await updateCategory(database as never, required.id, { skippable: true });
+		expect(updated.skippable).toBe(true);
+	});
+
+	it('synchronizes skippability to draft, published, and embedded snapshot questions', async () => {
+		const category = {
+			id: 'web-patterns',
+			surveyId,
+			name: 'Web / Distributed - Patterns',
+			normalizedName: 'web / distributed - patterns',
+			displayPosition: 1,
+			system: false,
+			skippable: false
+		};
+		const { database, collections } = createDatabase({
+			categories: [category],
+			questions: [{ surveyId, id: 'draft-q', categoryId: category.id, category: category.name }],
+			publishedQuestions: [{ surveyId, id: 'published-q', categoryId: category.id, category: category.name }],
+			surveys: [{ id: surveyId, publishedQuestions: [{ id: 'snapshot-q', categoryId: category.id, category: category.name }] }]
+		});
+
+		await updateCategory(database as never, category.id, { skippable: true });
+
+		expect(collections.questions.documents[0]?.skippable).toBe(true);
+		expect(collections.publishedQuestions.documents[0]?.skippable).toBe(true);
+		const embedded = collections.surveys.documents[0]?.publishedQuestions as Document[] | undefined;
+		expect(embedded?.[0]?.skippable).toBe(true);
+	});
+
 	it('renames a category, synchronizes legacy strings, and updates display position', async () => {
 		const { database, collections } = createDatabase({ questions: [
 			{ surveyId, id: 'q1', category: 'Practice', categoryId: 'placeholder', prompt: 'Keep', status: 'draft', displayPosition: 2, showWhen: { questionId: 'root', optionId: 'yes' } }
