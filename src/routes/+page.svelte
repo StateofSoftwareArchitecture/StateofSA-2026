@@ -38,10 +38,9 @@
 <section class="sponsors" aria-labelledby="sponsors-heading">
 	<p id="sponsors-heading">Supported by</p>
 	<div class="sponsor-list">
-		<div class="sponsor-name sponsor-white-bg">
-      <a href="https://icepanel.io" target="_blank" rel="noopener noreferrer">
-        <img src={icePanelSponsor} alt="Icepanel sponsorship" />
-    </div>
+		<a class="sponsor-name sponsor-white-bg" href="https://icepanel.io" target="_blank" rel="noopener noreferrer">
+			<img src={icePanelSponsor} alt="Icepanel sponsorship" />
+		</a>
 	</div>
 </section>
 
