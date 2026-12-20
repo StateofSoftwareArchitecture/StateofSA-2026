@@ -373,27 +373,20 @@ async function migrateCategories(database: CategoryDatabase, surveyId: string): 
 	const uncategorized = await upsertCategory(database, surveyId, uncategorizedCategoryName, true, 0);
 	known.set(uncategorized.normalizedName, uncategorized);
 
+	// Assign legacy questions (no categoryId) to their matching category or Uncategorized.
+	// The categories collection is the authoritative source — no new categories are derived from question text.
 	const legacyQuestions = await toArray(questions, { surveyId });
-	let nextPosition = Math.max(0, await highestPosition(database, surveyId));
 	for (const question of legacyQuestions) {
-		const key = typeof question.categoryId === 'string' && question.categoryId.trim()
-			? undefined
-			: normalizeCategoryKey(normalizeCategoryName(question.category));
-		if (!key) continue;
+		if (typeof question.categoryId === 'string' && question.categoryId.trim()) continue;
+		const key = normalizeCategoryKey(normalizeCategoryName(question.category));
 
 		let category = known.get(key);
 		if (!category) {
 			const existing = await categories.findOne({ surveyId, normalizedName: key });
-			if (existing) {
-				category = categoryFromDocument(existing);
-			} else {
-				nextPosition = Math.max(nextPosition + 1, 1);
-				category = await upsertCategory(database, surveyId, normalizeCategoryName(question.category), false, nextPosition);
-			}
+			category = existing ? categoryFromDocument(existing) : uncategorized;
 			known.set(key, category);
 		}
 
-		if (typeof question.categoryId === 'string' && question.categoryId.trim()) continue;
 		const filter = typeof question.id === 'string'
 			? { surveyId, id: question.id }
 			: question._id !== undefined

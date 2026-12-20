@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { surveySections, surveyUi as t } from '../../lib/locales/en';
+	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
 	import { currencyAmountMaxLength } from '../../lib/survey/currencies';
@@ -64,12 +64,13 @@
 	function createSections(questions: SurveyQuestion[]): SurveySection[] {
 		const lastPage = Math.max(0, ...questions.map((question) => question.page ?? 0));
 		return Array.from({ length: lastPage + 1 }, (_, index) => {
-			const existing = surveySections[index];
-			const firstQuestion = questions.find((question) => (question.page ?? 0) === index);
+			const pageQuestions = questions.filter((question) => (question.page ?? 0) === index);
+			const firstQuestion = pageQuestions[0];
+			const categoryTitle = firstQuestion?.category ?? `Section ${index + 1}`;
 			return {
-				id: existing?.id ?? `page-${index}`,
-				title: existing?.title ?? firstQuestion?.category ?? `Section ${index + 1}`,
-				subtitle: existing?.subtitle ?? t.questionCount.replace('{count}', String(questions.filter((question) => (question.page ?? 0) === index).length))
+				id: `section-${index}`,
+				title: categoryTitle,
+				subtitle: t.questionCount.replace('{count}', String(pageQuestions.length))
 			};
 		});
 	}

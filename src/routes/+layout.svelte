@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
-	import favicon from '#lib/assets/favicon.svg';
+	import favicon from '#lib/assets/favicon.ico';
 	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import AnalyticsConsent from '#lib/components/AnalyticsConsent.svelte';
 	import LoginButton from '#lib/components/LoginButton.svelte';
@@ -32,6 +32,10 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<link rel="apple-touch-icon" sizes="180x180" href="#lib/assets/apple-touch-icon.png">
+	<link rel="icon" type="image/png" sizes="32x32" href="#lib/assets/favicon-32x32.png">
+	<link rel="icon" type="image/png" sizes="16x16" href="#lib/assets/favicon-16x16.png">
+	<link rel="manifest" href="#lib/assets/site.webmanifest">
 </svelte:head>
 
 <a class="skip-link" href="#main-content">Skip to main content</a>

@@ -5,6 +5,10 @@ import { PUT } from './+server';
 
 vi.mock('../../../../lib/server/mongodb', () => ({ getDatabase: vi.fn() }));
 vi.mock('../../../../lib/email/launch-notifications', () => ({ dispatchSurveyLaunchNotifications: vi.fn() }));
+vi.mock('../../../../lib/server/categories', async (importOriginal) => {
+	const original = await importOriginal() as Record<string, unknown>;
+	return { ...original, listCategories: vi.fn().mockResolvedValue([]) };
+});
 
 let survey = { id: 'main-survey', status: 'draft', publicationVersion: 0 };
 
