@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { Check } from '@lucide/svelte';
+	import BusyIcon from '../../lib/components/BusyIcon.svelte';
 	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
@@ -42,6 +44,7 @@
 	let validationVisible = $state(false);
 	let selectionMessage = $state('');
 	let submissionError = $state(false);
+	let submitting = $state(false);
 	let scrollProgress = $state(0);
 	let questionList = $state<HTMLElement | null>(null);
 
@@ -360,7 +363,7 @@
 	}
 
 	async function submitSurvey() {
-		if (routeMode === 'preview') return;
+		if (routeMode === 'preview' || submitting) return;
 		const invalid = validatePage(visibleQuestions, answers);
 		if (invalid.length) {
 			currentPage = sectionIndexForQuestion(invalid[0]);
@@ -370,10 +373,17 @@
 		}
 		if (routeMode === 'participant') {
 			if (!data.isAuthenticated) return;
-			const submitted = await submitParticipantResponse(fetch, {
-				participantRandomId: participantId,
-				responses: answers
-			});
+			submitting = true;
+			submissionError = false;
+			let submitted = false;
+			try {
+				submitted = await submitParticipantResponse(fetch, {
+					participantRandomId: participantId,
+					responses: answers
+				});
+			} finally {
+				submitting = false;
+			}
 			if (!submitted) {
 				submissionError = true;
 				return;
@@ -662,7 +672,7 @@
 				</section>
 			{/each}
 			{#if submissionError}<div class="validation-summary" role="alert">{t.submissionFailure}</div>{/if}
-			<div class="review-actions"><button class="quiet-button" type="button" onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" onclick={submitSurvey}>{t.submitResponse} <span aria-hidden="true">→</span></button>{/if}</div>
+			<div class="review-actions"><button class="quiet-button" type="button" disabled={submitting} onclick={() => editSection(activeSections.length - 1)}>← {t.back}</button>{#if routeMode === 'preview'}<button class="button primary" type="button" onclick={exitPreview}>{t.exitPreviewAction} <span aria-hidden="true">→</span></button>{:else}<button class="button primary" type="button" disabled={submitting} aria-busy={submitting} onclick={submitSurvey}>{#if submitting}<BusyIcon busy={true} icon={Check} />{t.submittingResponse}{:else}{t.submitResponse} <span aria-hidden="true">→</span>{/if}</button>{/if}</div>
 			<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
 		</section>
 	{:else}

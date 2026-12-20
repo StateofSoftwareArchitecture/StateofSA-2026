@@ -315,6 +315,28 @@ afterEach(() => {
 		expect(saves).toEqual([true, false]);
 	});
 
+	it('shows a loading state on a button until its database save finishes', async () => {
+		const save = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL) => String(input) === '/api/admin/state' ? save.promise : Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		await fireEvent.click(screen.getAllByRole('button', { name: 'New question' })[0]);
+
+		const busyButtons = await screen.findAllByRole('button', { name: 'Saving…' });
+		for (const busyButton of busyButtons) {
+			expect(busyButton.getAttribute('aria-busy')).toBe('true');
+			expect((busyButton as HTMLButtonElement).disabled).toBe(true);
+		}
+		expect(screen.getByText('Saving to the database…')).toBeTruthy();
+
+		save.resolve(response({ saved: true }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull());
+		expect(screen.queryByText('Saving to the database…')).toBeNull();
+		expect(screen.getAllByRole('button', { name: 'New question' })[0].getAttribute('aria-busy')).not.toBe('true');
+	});
+
 	it('blocks category deletion when a published snapshot references it', async () => {
 		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
 		vi.stubGlobal('fetch', fetchMock);
