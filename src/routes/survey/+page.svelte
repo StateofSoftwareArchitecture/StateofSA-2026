@@ -58,6 +58,10 @@
 	);
 	const currentResponseQuestions = $derived(currentQuestions.filter((question) => question.type !== 'directions'));
 	const currentCategoryResponseQuestions = $derived(currentCategoryQuestions.filter((question) => question.type !== 'directions'));
+	// Skip applies to what is still open; once nothing is open, the button offers to reopen the skipped questions.
+	const currentCategoryHasOpenQuestions = $derived(
+		currentQuestions.some((question) => question.type !== 'directions' && !answers[question.id])
+	);
 	const currentCategoryHasSkippedAnswers = $derived(
 		currentCategoryResponseQuestions.some((question) => answers[question.id]?.status === 'skipped')
 	);
@@ -190,6 +194,7 @@
 		}
 		answers = nextAnswers;
 		validationVisible = false;
+		// Skipped questions stay editable one by one if the participant comes back to this category.
 		if (currentPage < activeSections.length - 1) {
 			currentPage += 1;
 			scrollProgress = 0;
@@ -198,6 +203,11 @@
 		}
 		stage = 'review';
 		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	function answerQuestion(questionId: string) {
+		answers = clearAnswer(activeQuestions, answers, questionId);
+		validationVisible = false;
 	}
 
 	function answerCurrentCategory() {
@@ -514,7 +524,11 @@
 					{#if currentSection && categoryIsSkippable()}
 						<div class="category-skip">
 							{#if currentCategoryHasSkippedAnswers}<p class="skipped-notice" role="status">{t.skipStatus}</p>{/if}
-							<button class="category-skip-button" type="button" onclick={currentCategoryHasSkippedAnswers ? answerCurrentCategory : skipCurrentCategory}>{currentCategoryHasSkippedAnswers ? t.categoryUnskip : t.categorySkip}</button>
+							{#if currentCategoryHasOpenQuestions || !currentCategoryHasSkippedAnswers}
+								<button class="category-skip-button" type="button" onclick={skipCurrentCategory}>{t.categorySkip}</button>
+							{:else}
+								<button class="category-skip-button" type="button" onclick={answerCurrentCategory}>{t.categoryUnskip}</button>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -537,7 +551,7 @@
 							</div>
 
 							{#if answers[question.id]?.status === 'skipped'}
-								<div class="skipped-notice">{t.statusSkipped}</div>
+								<div class="skipped-notice skipped-question"><span>{t.statusSkipped}</span><button class="category-skip-button" type="button" onclick={() => answerQuestion(question.id)}>{t.questionUnskip}</button></div>
 							{:else if question.type === 'directions'}
 								<div class="directions-box"><span aria-hidden="true">i</span><p>{question.description}</p></div>
 							{:else if question.type === 'single'}
@@ -685,7 +699,7 @@
 	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover, .category-skip-button:hover { color: #66fcf1; }.category-skip-button { background: none; border: 1px solid rgba(197,198,199,.3); color: #c5c6c7; cursor: pointer; font-size: 11px; padding: 9px 12px; }.survey-intro .button { min-width: 210px; }
 	.survey-progress-header { max-width: 1180px; margin: 0 auto; padding: 32px 0 24px; border-bottom: 1px solid rgba(197,198,199,.16); }.progress-copy { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }.progress-copy strong { color: #66fcf1; font-size: 13px; }.overall-progress { height: 3px; background: rgba(197,198,199,.18); margin: 12px 0 28px; }.overall-progress span { height: 100%; background: #66fcf1; display: block; transition: width .2s ease; }
 	.section-progress { display: flex; flex-wrap: wrap; gap: 12px 28px; }.section-step { display: flex; flex: 1 1 220px; min-width: 180px; align-items: center; gap: 12px; opacity: .48; }.section-step.active, .section-step.complete { opacity: 1; }.step-number { color: #66fcf1; font-size: 11px; }.section-step strong, .section-step small { display: block; }.section-step strong { color: #fff; font-size: 13px; }.section-step small { font-size: 10px; }
-	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:nth-of-type(2) { margin: 0; }.category-skip { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }.category-skip .skipped-notice { margin: 0; }.question-list { display: grid; gap: 18px; }
+	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:nth-of-type(2) { margin: 0; }.category-skip { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }.category-skip .skipped-notice { margin: 0; }.skipped-question { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }.question-list { display: grid; gap: 18px; }
 	.question-card { background: #1f2833; border: 1px solid rgba(197,198,199,.15); padding: clamp(22px, 4vw, 38px); scroll-margin-top: 28px; }.question-card.invalid { border-color: #ef9b8d; }.question-card.skipped { border-style: dashed; }.question-card:focus { outline: 2px solid #66fcf1; outline-offset: 3px; }
 	.question-card-head { display: grid; grid-template-columns: 42px minmax(0,1fr) auto auto; gap: 16px; align-items: start; }.question-number { color: #66fcf1; font-size: 12px; padding-top: 4px; }.question-heading h2 { color: #fff; font-size: clamp(19px, 2vw, 25px); margin: 6px 0 10px; line-height: 1.2; letter-spacing: 0; }.question-heading p { font-size: 13px; margin: 0; max-width: 680px; }.question-tags { display: flex; flex-wrap: wrap; gap: 8px; }.question-tags span { color: #66fcf1; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; }.question-tags span + span { color: #c5c6c7; }.requirement-tag { border: 1px solid rgba(197,198,199,.24); padding: 4px 7px; color: #c5c6c7; white-space: nowrap; text-transform: uppercase; font-size: 9px; letter-spacing: .1em; }.requirement-tag.required-tag { color: #66fcf1; border-color: rgba(102,252,241,.35); }
 	.choice-list, .familiarity-list, .scale-fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }.choice-row { min-height: 56px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid rgba(197,198,199,.16); cursor: pointer; margin-top: 8px; position: relative; }.choice-row:hover { border-color: #45a29e; background: rgba(69,162,158,.08); }.choice-row input, .scale-choice input, .sub-answer input { position: absolute; opacity: 0; }.custom-radio, .custom-check { width: 18px; height: 18px; border: 1px solid #c5c6c7; flex: 0 0 auto; display: grid; place-items: center; }.custom-radio { border-radius: 50%; }.choice-row input:checked + .custom-radio { border-color: #66fcf1; }.choice-row input:checked + .custom-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #66fcf1; }.choice-row input:checked + .custom-check { border-color: #66fcf1; background: #66fcf1; }.choice-row input:checked + .custom-check::after { content: '✓'; color: #0b0c10; font-size: 12px; font-weight: 900; }.choice-row input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 4px; }.choice-indicator { color: #66fcf1; margin-left: auto; opacity: 0; }.choice-row:hover .choice-indicator, .choice-row input:checked ~ .choice-indicator { opacity: 1; }

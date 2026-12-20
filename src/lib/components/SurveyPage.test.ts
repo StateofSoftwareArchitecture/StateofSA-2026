@@ -136,12 +136,75 @@ it('skips every question in a configured category, including conditional questio
 	expect(screen.getByRole('textbox', { name: 'Hidden web pattern question' })).toBeTruthy();
 
 	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+
 	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
 
 	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
 	expect(screen.getByRole('heading', { level: 1, name: 'Web / Distributed - Patterns' })).toBeTruthy();
-	expect(screen.getByText('This category is marked skipped. You can answer it again before completing the survey.')).toBeTruthy();
+	expect(screen.getByRole('heading', { level: 2, name: 'Web pattern question' })).toBeTruthy();
 	expect(screen.getByRole('heading', { level: 2, name: 'Hidden web pattern question' })).toBeTruthy();
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(2);
+	expect(screen.queryByRole('textbox', { name: 'Web pattern question' })).toBeNull();
+	expect(screen.getByText(/Skipped questions are marked below/)).toBeTruthy();
+});
+
+it('goes to the review page when the last category is skipped', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'preview',
+			expectedLaunchDate: '',
+			questions: [{ id: 'only', category: 'Only category', type: 'shortText', prompt: 'Only question', required: true, skippable: true, page: 0 }],
+			categories: [{ id: 'only-category', name: 'Only category', skippable: true }],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: /review/i })).toBeTruthy();
+	expect(screen.getByText('Only question')).toBeTruthy();
+});
+
+it('lets a participant reopen a single skipped question without reopening the rest', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Category A first question' }), { target: { value: 'Show the conditional question' } });
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
+
+	const reopen = screen.getAllByRole('button', { name: 'Answer this question' });
+	expect(reopen).toHaveLength(2);
+	await fireEvent.click(reopen[0]);
+
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
+	expect(screen.queryByRole('textbox', { name: 'Hidden web pattern question' })).toBeNull();
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(1);
+	expect(screen.getByRole('button', { name: /skip.*categor/i })).toBeTruthy();
+
+	await fireEvent.input(screen.getByRole('textbox', { name: 'Web pattern question' }), { target: { value: 'Answered after skipping' } });
+	// A skipped question still counts as complete for survey flow, so both are done here.
+	expect(document.querySelector('.survey-controls')?.textContent).toContain('2 of 2 questions complete');
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
+});
+
+it('reopens every skipped question in the category with Answer this category', async () => {
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(1);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Answer this category' }));
+
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(0);
+	expect(screen.getByRole('textbox', { name: 'Web pattern question' })).toBeTruthy();
 });
 
 it('preserves an answered question when skipping the rest of a category', async () => {
@@ -156,4 +219,6 @@ it('preserves an answered question when skipping the rest of a category', async 
 	await fireEvent.click(screen.getByRole('button', { name: /^← Back$/i }));
 
 	expect((screen.getByRole('textbox', { name: 'Web pattern question' }) as HTMLInputElement).value).toBe('Keep this response');
+	expect(document.querySelectorAll('.skipped-question')).toHaveLength(0);
+	expect(screen.getByRole('button', { name: /skip.*categor/i })).toBeTruthy();
 });
