@@ -8,6 +8,7 @@ const participantLocals = { user: { id: 'user-1', email: 'user@example.com', nam
 const publishedQuestion = {
 	id: 'q1',
 	type: 'multi',
+	prompt: 'Which options describe your role?',
 	options: JSON.stringify([
 		{ id: 'first', label: { EN: 'First' } },
 		{ id: 'second', label: { EN: 'Second' } },
@@ -143,6 +144,16 @@ describe('POST /survey', () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ submitted: true });
 		expect(submissionsCollection.insertOne).toHaveBeenCalledOnce();
+		expect(submissionsCollection.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+			responses: {
+				q1: {
+					status: 'answered',
+					value: ['first', 'second'],
+					promptText: 'Which options describe your role?',
+					valueText: ['First', 'Second']
+				}
+			}
+		}));
 	});
 
 	it('treats a retry from the same participant attempt as already submitted', async () => {

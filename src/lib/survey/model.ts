@@ -126,8 +126,11 @@ export interface SurveyQuestion {
 
 export interface Answer {
 	status: 'answered' | 'skipped';
+	promptText?: string;
 	value?: string | string[];
+	valueText?: string | string[];
 	subValue?: string;
+	subValueText?: string;
 	detail?: string;
 	// Currency questions store the ISO 4217 code in value and the amount here.
 	amount?: string;
@@ -369,8 +372,8 @@ export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answe
 export function describeAnswer(question: SurveyQuestion, answer: Answer): string | undefined {
 	if (question.type === 'currency') return currencyAnswerLabel(answer.value, answer.amount) || undefined;
 	if (question.type === 'familiarity' && typeof answer.value === 'string') {
-		const value = familiarityLabels[answer.value] ?? answer.value;
-		const subValue = answer.subValue ? familiarityLabels[answer.subValue] ?? answer.subValue : undefined;
+		const value = answer.valueText ?? familiarityLabels[answer.value] ?? answer.value;
+		const subValue = answer.subValueText ?? (answer.subValue ? familiarityLabels[answer.subValue] ?? answer.subValue : undefined);
 		return [value, subValue].filter(Boolean).join(' · ');
 	}
 	return undefined;
@@ -392,6 +395,10 @@ function answerTextForPiping(question: SurveyQuestion, answer: Answer | undefine
 	if (!answer || answer.status !== 'answered' || answer.value === undefined) return pipedPromptFallback;
 	const described = describeAnswer(question, answer);
 	if (described) return described;
+	if (answer.valueText !== undefined) {
+		const value = Array.isArray(answer.valueText) ? answer.valueText.join(', ') : answer.valueText;
+		return [value, answer.subValueText, answer.detail].filter(Boolean).join(' · ') || pipedPromptFallback;
+	}
 	const value = Array.isArray(answer.value)
 		? answer.value.map((id) => question.options?.find((option) => option.id === id)?.label ?? id).join(', ')
 		: question.options?.find((option) => option.id === answer.value)?.label ?? String(answer.value);

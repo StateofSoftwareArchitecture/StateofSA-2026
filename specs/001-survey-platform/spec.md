@@ -268,6 +268,7 @@ An authenticated participant can review their profile, open their own completed 
 - **FR-005c**: Every question MUST provide a visible Skip option that marks the question complete in the participant flow without requiring an answer.
 - **FR-005d**: Selecting Skip MUST record the question's response status as skipped and MUST preserve that status with the participant random ID and item ID so administrators can exclude skipped questions from result aggregation and exports.
 - **FR-006**: The system MUST record a participant's final survey submission once and provide an acknowledgement of successful submission.
+- **FR-006a**: For each submitted question response, the final submission MUST store the published prompt text alongside the response. For option-based answers, it MUST also store the selected plaintext label alongside each option ID. Familiarity submissions MUST store plaintext labels for both the main answer and any selected follow-up.
 - **FR-007**: The system MUST prevent duplicate submissions unless the survey explicitly authorizes a participant to revise or resubmit.
 - **FR-008**: The system MUST preserve entered responses for recovery after an interruption when the participant resumes in the same available session.
 - **FR-009**: The system MUST present published survey results with collection context, effective date, and applicable sample limitations.
@@ -394,7 +395,7 @@ An authenticated participant can review their profile, open their own completed 
 - **SC-015**: An administrator can configure every supported question type, including randomization and validation, in a single survey draft and publish it without source-code changes.
 - **SC-016**: 100% of active participants receive a stable random scale direction or response ordering for the duration of their survey session.
 - **SC-017**: Display, skip, and piping rules produce the expected question flow in at least 99% of tested branch combinations.
-- **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, and all submitted response detail.
+- **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, plaintext option labels, and all submitted response detail.
 - **SC-019**: Published localized survey and results content passes the applicable ADA and strictest selected worldwide accessibility review for each supported locale.
 - **SC-020**: Answer-affecting configuration changes are blocked 100% of the time while the answer database is locked.
 - **SC-021**: In at least 95% of tested public desktop and mobile sessions, the sponsor section appears immediately beneath the hero and every active sponsor entry has readable text or an accessible image alternative.

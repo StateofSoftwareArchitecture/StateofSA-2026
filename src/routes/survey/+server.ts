@@ -3,7 +3,7 @@ import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
 import { defaultSurveyId, publishedQuestionStatus } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
-import { invalidSubmissionMessage, validatePublishedMultiResponses } from '../../lib/server/submission-validation';
+import { addPlaintextAnswerValues, invalidSubmissionMessage, validatePublishedMultiResponses } from '../../lib/server/submission-validation';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) return json({ error: 'Authentication required' }, { status: 401 });
@@ -52,7 +52,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		surveyId: String(survey.id),
 		accountId: locals.user.id,
 		participantRandomId: body.participantRandomId,
-		responses: body.responses,
+		responses: addPlaintextAnswerValues(publishedQuestions, body.responses),
 		submittedAt: new Date(),
 		status: 'submitted',
 		deduplicationKey: `${survey.id}:${locals.user.id}`
