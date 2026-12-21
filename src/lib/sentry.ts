@@ -1,4 +1,4 @@
-import type { ExhaustiveDataCollection } from '@sentry/core';
+import type { ErrorEvent, EventHint, ExhaustiveDataCollection } from '@sentry/core';
 
 const dataCollection = {
 	userInfo: false,
@@ -15,10 +15,16 @@ const dataCollection = {
 	frameContextLines: 5
 } satisfies ExhaustiveDataCollection;
 
+function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | null {
+	const message = event.exception?.values?.[0]?.value ?? event.message;
+	return typeof message === 'string' && /^aborted$/i.test(message.trim()) ? null : event;
+}
+
 export function createSentryOptions(dsn: string | undefined) {
 	return {
 		dsn,
 		tracesSampleRate: 0.1,
-		dataCollection
+		dataCollection,
+		beforeSend
 	};
 }
