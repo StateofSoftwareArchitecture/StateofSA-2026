@@ -3,7 +3,9 @@ import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../lib/server/mongodb';
 import { defaultSurveyId, publishedQuestionStatus } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
-import { addPlaintextAnswerValues, invalidSubmissionMessage, validatePublishedMultiResponses } from '../../lib/server/submission-validation';
+import { addPlaintextAnswerValues, invalidSubmissionMessage, validatePublishedResponses } from '../../lib/server/submission-validation';
+import { resolveSurveyAvailability } from '../../lib/server/survey-availability';
+import { surveyCategoriesFor, toParticipantQuestion } from '../../lib/server/survey-questions';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) return json({ error: 'Authentication required' }, { status: 401 });
@@ -24,7 +26,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		{ id: defaultSurveyId, status: { $in: ['published', 'active'] } },
 		{ sort: { updatedAt: -1 } }
 	);
-	if (!survey) return json({ error: 'Survey is not published' }, { status: 409 });
+	if (!survey || resolveSurveyAvailability({ status: survey.status, expectedLaunchDate: survey.expectedLaunchDate }) !== 'open') {
+		return json({ error: 'Survey is not published' }, { status: 409 });
+	}
 
 	const existing = await database.collection('submissions').findOne({ surveyId: String(survey.id), accountId: locals.user.id });
 	if (existing) {
@@ -42,8 +46,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			.find({ surveyId: defaultSurveyId, status: publishedQuestionStatus })
 			.sort({ page: 1, displayPosition: 1 })
 			.toArray();
-	const publishedQuestions = selectPublishedQuestionDocuments(surveyDocument, fallbackQuestions);
-	if (!validatePublishedMultiResponses(publishedQuestions, body.responses)) {
+	const categories = await surveyCategoriesFor(database, defaultSurveyId);
+	const publishedQuestions = selectPublishedQuestionDocuments(surveyDocument, fallbackQuestions)
+		.filter((question) => toParticipantQuestion(question, categories) !== null);
+	if (!validatePublishedResponses(publishedQuestions, body.responses)) {
 		return json({ error: invalidSubmissionMessage }, { status: 400 });
 	}
 

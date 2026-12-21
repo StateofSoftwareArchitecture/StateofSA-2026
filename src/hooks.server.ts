@@ -3,7 +3,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { getAuthenticatedUser } from './lib/server/auth';
-import { initializeDemoAccounts } from './lib/server/demo-auth';
+import { initializeDemoAccounts, isDemoAccount, isLocalDemoRequest } from './lib/server/demo-auth';
 
 const protectedRoutes = new Set(['/survey', '/admin', '/admin/team', '/api/admin/state', '/api/admin/categories', '/api/admin/categories/[id]', '/api/admin/categories/[id]/recover', '/api/survey/launch-emails', '/profile', '/profile/results/[id]']);
 const adminRoutes = new Set(['/admin', '/admin/team', '/api/admin/state', '/api/admin/categories', '/api/admin/categories/[id]', '/api/admin/categories/[id]/recover', '/api/survey/launch-emails']);
@@ -17,6 +17,9 @@ function ensureDemoAuthInitialized(): Promise<void> {
 const applicationHandle: Handle = async ({ event, resolve }) => {
 	await ensureDemoAuthInitialized();
 	event.locals.user = await getAuthenticatedUser(event.cookies);
+	if (event.locals.user && isDemoAccount(event.locals.user.id) && !isLocalDemoRequest(event.url, event.getClientAddress)) {
+		event.locals.user = null;
+	}
 
 	const routeId = event.route.id;
 	if (routeId && protectedRoutes.has(routeId)) {

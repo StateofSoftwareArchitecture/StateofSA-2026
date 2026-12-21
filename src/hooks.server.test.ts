@@ -35,7 +35,9 @@ vi.mock('./lib/server/auth', () => ({
 }));
 
 vi.mock('./lib/server/demo-auth', () => ({
-	initializeDemoAccounts: vi.fn().mockResolvedValue(undefined)
+	initializeDemoAccounts: vi.fn().mockResolvedValue(undefined),
+	isDemoAccount: (id: string) => id === 'demo-staff' || id === 'demo-participant',
+	isLocalDemoRequest: () => false
 }));
 
 const { getAuthenticatedUser } = await import('./lib/server/auth');
@@ -108,5 +110,12 @@ describe('server hook composition', () => {
 		expect(response).toBeInstanceOf(Response);
 		expect(await response.text()).toBe('authorized');
 		expect(resolve).toHaveBeenCalledWith(requestEvent);
+	});
+
+	it('does not authorize an existing demo session outside local demo mode', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue({ ...authenticatedUser(['admin']), id: 'demo-staff' });
+
+		await expect(handle({ event: event('/admin'), resolve: vi.fn() } as never))
+			.rejects.toMatchObject({ status: 303 });
 	});
 });
