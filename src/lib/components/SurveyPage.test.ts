@@ -392,3 +392,65 @@ it('shows the configured maximum in a one-sided numeric range error', async () =
 
 	expect(screen.getByText('Enter a number no greater than 100.')).toBeTruthy();
 });
+it('submits a selected single-choice answer when Enter is pressed', async () => {
+	renderPreview(
+		[
+			{
+				id: 'single-enter',
+				category: 'Category A',
+				type: 'single',
+				prompt: 'Single-choice question',
+				required: true,
+				options: [
+					{ id: 'first', label: 'First option' },
+					{ id: 'second', label: 'Second option' }
+				]
+			}
+		],
+		[{ id: 'category-a', name: 'Category A', skippable: false }]
+	);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const radio = screen.getByRole('radio', { name: 'First option' });
+	await fireEvent.click(radio);
+	await fireEvent.keyDown(radio, { key: 'Enter' });
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Review your responses' })).toBeTruthy();
+	expect(screen.getByText('First option')).toBeTruthy();
+});
+
+it('preserves the viewport when continuing to the next category', async () => {
+	renderPreview(
+		[
+			{
+				id: 'category-a-single',
+				category: 'Category A',
+				type: 'single',
+				prompt: 'Category A question',
+				required: true,
+				options: [{ id: 'first', label: 'First option' }]
+			},
+			{
+				id: 'category-b-question',
+				category: 'Category B',
+				type: 'shortText',
+				prompt: 'Category B question',
+				required: false
+			}
+		],
+		[
+			{ id: 'category-a', name: 'Category A', skippable: false },
+			{ id: 'category-b', name: 'Category B', skippable: false }
+		]
+	);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const scrollToSpy = vi.fn();
+	vi.stubGlobal('scrollTo', scrollToSpy);
+
+	await fireEvent.click(screen.getByRole('radio', { name: 'First option' }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
+	expect(scrollToSpy).not.toHaveBeenCalled();
+});
