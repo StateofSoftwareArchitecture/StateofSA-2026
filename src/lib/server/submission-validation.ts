@@ -1,6 +1,19 @@
+import { getFamiliarityOptions, normalizeSurveyOptions } from '../survey/model';
+import { surveyUi } from '../locales/en';
+
 type Document = Record<string, unknown>;
 
 export const invalidSubmissionMessage = 'Invalid submission';
+
+const familiarityOptions = getFamiliarityOptions({
+	neverHeard: surveyUi.familiarityNeverHeard,
+	heard: surveyUi.familiarityHeard,
+	used: surveyUi.familiarityUsed,
+	notInterested: surveyUi.familiarityNotInterested,
+	interested: surveyUi.familiarityInterested,
+	positive: surveyUi.familiarityPositive,
+	negative: surveyUi.familiarityNegative
+});
 
 function isDocument(value: unknown): value is Document {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -102,4 +115,52 @@ export function validatePublishedMultiResponses(
 		if (!validateMultiAnswer(question, answer, max.value)) return false;
 	}
 	return true;
+}
+
+export function addPlaintextAnswerValues(
+	publishedQuestions: readonly Document[],
+	responses: Record<string, unknown>
+): Record<string, unknown> {
+	const enriched = Object.fromEntries(Object.entries(responses).map(([id, value]) => {
+		if (!isDocument(value)) return [id, value];
+		const { promptText: _promptText, valueText: _valueText, subValueText: _subValueText, ...answer } = value;
+		return [id, answer];
+	}));
+
+	for (const question of publishedQuestions) {
+		const questionId = stringValue(question.id);
+		if (!questionId) continue;
+		const rawAnswer = enriched[questionId];
+		if (!isDocument(rawAnswer)) continue;
+		const promptText = stringValue(question.prompt);
+		const answer = promptText === undefined ? rawAnswer : { ...rawAnswer, promptText };
+		enriched[questionId] = answer;
+		if (answer.status !== 'answered') continue;
+
+		if (stringValue(question.type) === 'familiarity') {
+			const option = familiarityOptions.find((item) => item.id === answer.value);
+			if (!option) continue;
+			const subOption = option.subOptions?.find((item) => item.id === answer.subValue);
+			enriched[questionId] = {
+				...answer,
+				valueText: option.label,
+				...(subOption ? { subValueText: subOption.label } : {})
+			};
+			continue;
+		}
+
+		const type = stringValue(question.type);
+		if (type !== 'single' && type !== 'multi' && type !== 'dropdown') continue;
+		const optionLabels = new Map(normalizeSurveyOptions(arrayValue(question.options)).map((option) => [option.id, option.label]));
+		if (type === 'multi' && Array.isArray(answer.value) && answer.value.every((id) => typeof id === 'string')) {
+			const labels = answer.value.map((id) => optionLabels.get(id));
+			if (labels.every((label): label is string => label !== undefined)) {
+				enriched[questionId] = { ...answer, valueText: labels };
+			}
+		} else if (typeof answer.value === 'string') {
+			const label = optionLabels.get(answer.value);
+			if (label !== undefined) enriched[questionId] = { ...answer, valueText: label };
+		}
+	}
+	return enriched;
 }
