@@ -47,7 +47,7 @@ port=5173
 ```
 
 Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The Auth0 variable names may also be provided in uppercase (for example `ISSUER_BASE_URL`), which matters on case-sensitive Linux hosts. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
-Set `DEMO_AUTH=true` only for local testing. When enabled, the server idempotently creates the `demo-staff` administrator and `demo-participant` accounts during startup, and the login page shows their demo sign-in buttons. It remains disabled by default.
+Set `DEMO_AUTH=true` only for local testing. Demo authentication is available only in the development server, from a loopback client using a localhost URL; it is disabled in production builds even if enabled in the environment. When enabled, the server idempotently creates the `demo-staff` administrator and `demo-participant` accounts, and the login page shows their demo sign-in buttons for local requests.
 
 ## Error Monitoring
 
