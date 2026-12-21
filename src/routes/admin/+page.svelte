@@ -230,7 +230,7 @@ import {
 	const busy = createBusyTracker(() => busyKeys, (keys) => busyKeys = keys);
 	// Keeps a control busy until its own work and every save queued behind it have settled.
 	function withBusy(key: string, handler: () => unknown): Promise<void> {
-		return busy.run(key, handler, () => persist.idle());
+		return busy.run(key, handler, () => persist.idle?.() ?? Promise.resolve());
 	}
 	const savingToDatabase = $derived(busy.any || Boolean(categoryBusy));
 
