@@ -18,11 +18,13 @@
 		const described = question ? describeAnswer(question, answer) : undefined;
 		if (described) return described;
 		const options = question?.options ?? [];
-		const answerValue = Array.isArray(answer.value)
-			? answer.value.map((value) => options.find((option) => option.id === value)?.label ?? value).join(', ')
-			: options.find((option) => option.id === answer.value)?.label ?? String(answer.value ?? '');
-		const subOption = options.flatMap((option) => option.subOptions ?? []).find((option) => option.id === answer.subValue);
-		return [answerValue, subOption?.label, answer.detail].filter(Boolean).join(' · ') || 'No response';
+		const answerValue = answer.valueText !== undefined
+			? Array.isArray(answer.valueText) ? answer.valueText.join(', ') : answer.valueText
+			: Array.isArray(answer.value)
+				? answer.value.map((value) => options.find((option) => option.id === value)?.label ?? value).join(', ')
+				: options.find((option) => option.id === answer.value)?.label ?? String(answer.value ?? '');
+		const subOptionLabel = answer.subValueText ?? options.flatMap((option) => option.subOptions ?? []).find((option) => option.id === answer.subValue)?.label;
+		return [answerValue, subOptionLabel, answer.detail].filter(Boolean).join(' · ') || 'No response';
 	}
 </script>
 

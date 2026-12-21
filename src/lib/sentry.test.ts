@@ -28,6 +28,15 @@ describe('createSentryOptions', () => {
 		});
 	});
 
+	it('drops request-aborted errors but keeps actionable errors', () => {
+		const beforeSend = createSentryOptions(undefined).beforeSend!;
+		const aborted = { exception: { values: [{ value: 'aborted' }] } } as never;
+		const actionable = { exception: { values: [{ value: 'database unavailable' }] } } as never;
+
+		expect(beforeSend(aborted, {} as never)).toBeNull();
+		expect(beforeSend(actionable, {} as never)).toBe(actionable);
+	});
+
 	it('returns a valid no-credential configuration without a DSN', () => {
 		expect(() => createSentryOptions(undefined)).not.toThrow();
 		expect(createSentryOptions(undefined).dsn).toBeUndefined();

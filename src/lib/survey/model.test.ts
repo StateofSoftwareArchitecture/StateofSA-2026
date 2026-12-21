@@ -495,6 +495,16 @@ describe('survey model', () => {
 		}
 	});
 
+	it('uses persisted familiarity text when displaying submitted responses', () => {
+		expect(describeAnswer(questions[2]!, {
+			status: 'answered',
+			value: 'used',
+			valueText: 'Used it',
+			subValue: 'positive',
+			subValueText: 'Positive experience'
+		})).toBe('Used it · Positive experience');
+	});
+
 	it('drops a familiarity follow-up that does not belong to its fixed parent answer', () => {
 		const next = applyAnswer(questions, {}, 'familiarity', { status: 'answered', value: 'used', subValue: 'interested' });
 		expect(next.familiarity).toEqual({ status: 'answered', value: 'used', subValue: undefined });
