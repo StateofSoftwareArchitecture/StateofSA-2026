@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDatabase } from '../../lib/server/mongodb';
+import { listCategories } from '../../lib/server/categories';
 import { POST } from './+server';
 
 vi.mock('../../lib/server/mongodb', () => ({ getDatabase: vi.fn() }));
+vi.mock('../../lib/server/categories', () => ({ listCategories: vi.fn() }));
 
 const participantLocals = { user: { id: 'user-1', email: 'user@example.com', name: 'User', roles: ['participant'] } };
 const publishedQuestion = {
@@ -60,7 +62,10 @@ function setupDatabase(
 }
 
 describe('POST /survey', () => {
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(listCategories).mockResolvedValue([]);
+	});
 
 	it('returns a stable 400 body for an over-limit multi answer without inserting', async () => {
 		const { submissionsCollection } = setupDatabase();
@@ -154,6 +159,55 @@ describe('POST /survey', () => {
 				}
 			}
 		}));
+	});
+
+	it('rejects fabricated non-multi answers before insertion', async () => {
+		const { submissionsCollection } = setupDatabase({
+			id: 'survey-1',
+			status: 'published',
+			publishedQuestions: [{ id: 'q1', type: 'single', required: true, options: [{ id: 'allowed', label: 'Allowed' }] }]
+		});
+
+		const response = await POST({
+			request: request({ q1: { status: 'answered', value: 'fabricated' } }),
+			locals: participantLocals
+		} as never);
+
+		expect(response.status).toBe(400);
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
+	});
+
+	it('rejects answers for questions hidden by the retired category', async () => {
+		vi.mocked(listCategories).mockResolvedValue([{
+			id: 'retired', surveyId: 'main-survey', name: 'Retired', normalizedName: 'retired',
+			system: true, skippable: false, displayPosition: 0
+		}]);
+		const { submissionsCollection } = setupDatabase({
+			id: 'survey-1',
+			status: 'published',
+			publishedQuestions: [{ id: 'hidden', type: 'shortText', prompt: 'Hidden', categoryId: 'retired', required: true }]
+		});
+		const response = await POST({
+			request: request({ hidden: { status: 'answered', value: 'injected' } }),
+			locals: participantLocals
+		} as never);
+
+		expect(response.status).toBe(400);
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
+
+		const withoutHiddenAnswer = await POST({ request: request({}), locals: participantLocals } as never);
+		expect(withoutHiddenAnswer.status).toBe(200);
+		expect(submissionsCollection.insertOne).toHaveBeenCalledOnce();
+	});
+
+	it('rejects submissions before the configured opening date', async () => {
+		const { submissionsCollection } = setupDatabase({
+			id: 'survey-1', status: 'published', expectedLaunchDate: '2999-01-01', publishedQuestions: [publishedQuestion]
+		});
+		const response = await POST({ request: request(), locals: participantLocals } as never);
+
+		expect(response.status).toBe(409);
+		expect(submissionsCollection.insertOne).not.toHaveBeenCalled();
 	});
 
 	it('treats a retry from the same participant attempt as already submitted', async () => {
