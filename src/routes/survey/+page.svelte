@@ -314,6 +314,18 @@
 		return Math.max(0, activeSections.findIndex((section) => section.categoryKey === categoryFor(question)));
 	}
 
+	function handleSurveySubmit(event: SubmitEvent) {
+		event.preventDefault();
+		advance();
+	}
+
+	function handleSurveyKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.defaultPrevented) return;
+		if (event.target instanceof HTMLTextAreaElement) return;
+		event.preventDefault();
+		(event.currentTarget as HTMLFormElement).requestSubmit();
+	}
+
 	function advance() {
 		validationVisible = true;
 		const invalid = validatePage(currentQuestions, answers);
@@ -331,7 +343,6 @@
 			currentPage += 1;
 			validationVisible = false;
 			scrollProgress = 0;
-			window.scrollTo({ top: 0, behavior: 'smooth' });
 			return;
 		}
 		const allInvalid = validatePage(visibleQuestions, answers);
@@ -537,7 +548,9 @@
 				<span class="sr-only" aria-live="polite">{t.questionPosition}: {Math.round(scrollProgress)}%</span>
 			</aside>
 			<div class="question-column">
-				<div class="section-intro">
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<form novalidate onsubmit={handleSurveySubmit} onkeydown={handleSurveyKeydown}>
+					<div class="section-intro">
 					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
 					<h1>{currentSection?.title ?? ''}</h1>
 					<p>{t.questionCount.replace('{count}', String(currentSectionProgress?.total ?? currentSection?.total ?? 0))}</p>
@@ -668,8 +681,9 @@
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
 					{#if routeMode === 'preview'}<a class="quiet-button" href={previewSource === 'admin' ? '/admin' : '/'}>← {previewSource === 'admin' ? t.backToAdministration : t.returnToPublicSite}</a>{/if}
 					<span>{t.sectionProgress.replace('{done}', String(currentSectionProgress?.done ?? 0)).replace('{total}', String(currentSectionProgress?.total ?? 0))}</span>
-					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
+					<button class="button primary" type="submit">{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
+				</form>
 			</div>
 		</div>
 	{:else if stage === 'review'}
