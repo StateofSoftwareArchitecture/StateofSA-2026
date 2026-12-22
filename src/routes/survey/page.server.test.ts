@@ -10,10 +10,11 @@ const publishedQuestion: {
 	id: string;
 	category: string;
 	type: string;
-	prompt: { EN: string };
+	prompt: Record<string, string>;
 	status: string;
 	surveyId: string;
 	categoryId?: string;
+	options?: Array<Record<string, unknown>>;
 } = {
 	id: 'q1',
 	category: 'Context',
@@ -64,6 +65,25 @@ describe('survey publication route', () => {
 		expect(preview.routeMode).toBe('preview');
 		expect(preview.questions[0]?.prompt).toBe('Draft text');
 		expect(findQuestions).toHaveBeenCalledOnce();
+	});
+
+	it('localizes published prompts and options from the selected parent locale', async () => {
+		setupDatabase();
+		publishedQuestion.prompt = { EN: 'Published text', es: 'Texto publicado' };
+		publishedQuestion.options = [{ id: 'yes', label: { EN: 'Yes', es: 'Sí' } }];
+
+		const participant = await load({
+			url: new URL('http://localhost/survey'),
+			locals: { user: null },
+			parent: async () => ({ locale: 'es' })
+		} as unknown as Parameters<typeof load>[0]) as SurveyRouteResult & {
+			questions: Array<{ prompt: string; options?: Array<{ label: string }> }>;
+		};
+
+		expect(participant.questions[0]).toMatchObject({
+			prompt: 'Texto publicado',
+			options: [{ label: 'Sí' }]
+		});
 	});
 
 	it('resolves a renamed category from the canonical ID while preserving the legacy fallback', async () => {

@@ -9,13 +9,64 @@ import type { SurveyLaunchNotificationPort } from '../../../../lib/email/ports/s
 import { resolvePublicationTransition } from '../../../../lib/email/publication-trigger';
 import { acquireCategoryWriters, canonicalizeCategoryReferences, listCategories, releaseCategoryWriters } from '../../../../lib/server/categories';
 import type { SurveyQuestion } from '../../../../lib/survey/model';
+import { localeCookieName, parseLocale, type Locale } from '../../../../lib/locales';
+
+function mergeLocalizedValue(incoming: unknown, existing: unknown, locale: Locale): unknown {
+	if (incoming === undefined || incoming === null) return existing;
+	if (typeof incoming !== 'string') return incoming;
+	const existingMap: Record<string, unknown> = existing && typeof existing === 'object' && !Array.isArray(existing)
+		? { ...(existing as Record<string, unknown>) }
+		: { EN: existing == null ? '' : String(existing) };
+	existingMap[locale === 'en' ? 'EN' : locale] = incoming;
+	return existingMap;
+}
+
+function mergeLocalizedOptions(incoming: unknown, existing: unknown, locale: Locale): unknown {
+	if (!Array.isArray(incoming)) return incoming;
+	const existingById = new Map(
+		(Array.isArray(existing) ? existing : [])
+			.filter((option): option is Record<string, unknown> => Boolean(option) && typeof option === 'object')
+			.map((option) => [String(option.id), option])
+	);
+	return incoming.map((option) => {
+		if (!option || typeof option !== 'object') return option;
+		const current = option as Record<string, unknown>;
+		const previous = existingById.get(String(current.id));
+		return {
+			...current,
+			label: mergeLocalizedValue(current.label, previous?.label, locale),
+			...(Array.isArray(current.subOptions)
+				? { subOptions: mergeLocalizedOptions(current.subOptions, previous?.subOptions, locale) }
+				: {})
+		};
+	});
+}
+
+function mergeLocalizedQuestion(question: Record<string, unknown>, existing: Record<string, unknown> | undefined, locale: Locale): Record<string, unknown> {
+	return {
+		...question,
+		prompt: mergeLocalizedValue(question.prompt, existing?.prompt, locale),
+		description: mergeLocalizedValue(question.description, existing?.description, locale),
+		minLabel: mergeLocalizedValue(question.minLabel, existing?.minLabel, locale),
+		maxLabel: mergeLocalizedValue(question.maxLabel, existing?.maxLabel, locale),
+		options: mergeLocalizedOptions(question.options, existing?.options, locale)
+	};
+}
+
+async function existingDocuments(database: Db, collectionName: string): Promise<Array<Record<string, unknown>>> {
+	const collection = database.collection(collectionName) as unknown as {
+		find?: (filter: Record<string, unknown>) => { toArray: () => Promise<unknown[]> };
+	};
+	return typeof collection.find === 'function' ? await collection.find({}).toArray() as Array<Record<string, unknown>> : [];
+}
 
 export function createPutHandler(
 	resolveLaunchNotifications: (database: Db) => SurveyLaunchNotificationPort = (database) => new SurveyLaunchNotificationAdapter(database)
 ): RequestHandler {
-	return async ({ request }) => {
+	return async ({ request, cookies }) => {
 	const state = await request.json();
 	const database = await getDatabase();
+	const locale = parseLocale(cookies?.get(localeCookieName));
 	const existingSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId });
 	const categories = await listCategories(database, defaultSurveyId);
 	const retiredCategory = categories.find((category) => category.system && category.name.toLowerCase() === 'retired');
@@ -32,7 +83,19 @@ export function createPutHandler(
 			{ status: 409 }
 		);
 	}
-	const reservedCategoryQuestions = canonicalQuestions.map((question) => {
+	const existingQuestions = (await existingDocuments(database, 'questions')).filter((question) => question.surveyId === defaultSurveyId);
+	const existingQuestionsById = new Map(existingQuestions.map((question) => [String(question.id), question]));
+	const existingPublishedQuestions = Array.isArray(existingSurvey?.publishedQuestions)
+		? existingSurvey.publishedQuestions as Array<Record<string, unknown>>
+		: [];
+	const existingPublishedQuestionsById = new Map(existingPublishedQuestions.map((question) => [String(question.id), question]));
+	const localizedQuestions = canonicalQuestions.map((question) =>
+		mergeLocalizedQuestion(question, existingQuestionsById.get(String(question.id)), locale)
+	);
+	const localizedPublishedQuestions = canonicalPublishedQuestions.map((question) =>
+		mergeLocalizedQuestion(question, existingPublishedQuestionsById.get(String(question.id)) ?? existingQuestionsById.get(String(question.id)), locale)
+	);
+	const reservedCategoryQuestions = localizedQuestions.map((question) => {
 		const typedQuestion = question as unknown as SurveyQuestion;
 		if (question.status === 'retired' && retiredCategory) {
 			return { ...moveQuestionToRetiredCategory(typedQuestion, categories), status: 'retired' };
@@ -44,7 +107,7 @@ export function createPutHandler(
 	});
 	const categoryWriters = await acquireCategoryWriters(
 		database,
-		[...reservedCategoryQuestions, ...canonicalPublishedQuestions],
+		[...reservedCategoryQuestions, ...localizedPublishedQuestions],
 		defaultSurveyId
 	);
 	if (!categoryWriters) {
@@ -57,7 +120,7 @@ export function createPutHandler(
 		// Assign page numbers from category display order so the survey groups questions into sections by category.
 		type QuestionLike = import('../../../../lib/survey/model').SurveyQuestion;
 		const pagedQuestions = assignPagesByCategory(reservedCategoryQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
-		const pagedPublishedQuestions = assignPagesByCategory(canonicalPublishedQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
+		const pagedPublishedQuestions = assignPagesByCategory(localizedPublishedQuestions as unknown as QuestionLike[], categories) as unknown as Array<Record<string, unknown>>;
 
 		for (const [index, question] of pagedQuestions.entries()) {
 		const { surveyId: _surveyId, ...document } = toQuestionDocument(question, index);
@@ -86,10 +149,16 @@ export function createPutHandler(
 		);
 	}
 
+	const existingAnswers = await existingDocuments(database, 'centralAnswers');
+	const existingAnswersById = new Map(existingAnswers.map((answer) => [String(answer.id), answer]));
 	for (const answer of state.answers as Array<Record<string, unknown>>) {
+		const localizedAnswer = {
+			...answer,
+			text: mergeLocalizedValue(answer.text, existingAnswersById.get(String(answer.id))?.text, locale)
+		};
 		await database.collection('centralAnswers').updateOne(
 			{id: answer.id},
-			{$set: {...toCentralAnswerDocument(answer), updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
+			{$set: {...toCentralAnswerDocument(localizedAnswer), updatedAt: new Date()}, $setOnInsert: {createdAt: new Date()}},
 			{upsert: true}
 		);
 	}

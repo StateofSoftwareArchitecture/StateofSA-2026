@@ -33,8 +33,9 @@
 		UsersRound,
 		X
 	} from '@lucide/svelte';
-	import { adminUi as t, surveyUi as surveyT } from '../../lib/locales/en';
 	import { adminPublish, adminSave } from '../../lib/analytics';
+	import { getLocaleContext } from '../../lib/locales/context.svelte';
+	import { translationsFor } from '../../lib/locales';
 	import {
 		assignCentralAnswer,
 		canDeleteCategory,
@@ -113,9 +114,13 @@ import {
 
 	let { data }: PageProps = $props();
 	const initialAdminData = untrack(() => data);
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const translations = $derived(translationsFor(localeContext.locale));
+	const t = $derived(translations.adminUi);
+	const surveyT = $derived(translations.surveyUi);
 
 	const questionTypes: QuestionType[] = ['directions', 'scale', 'multi', 'single', 'essay', 'shortText', 'numeric', 'familiarity', 'dropdown', 'currency'];
-	const familiarityRuleOptions = getFamiliarityOptions({
+	const familiarityRuleOptions = $derived(getFamiliarityOptions({
 		neverHeard: surveyT.familiarityNeverHeard,
 		heard: surveyT.familiarityHeard,
 		used: surveyT.familiarityUsed,
@@ -123,15 +128,15 @@ import {
 		interested: surveyT.familiarityInterested,
 		positive: surveyT.familiarityPositive,
 		negative: surveyT.familiarityNegative
-	});
-	const navItems: { id: View; label: string }[] = [
-		{ id: 'overview', label: t.navOverview },
-		{ id: 'users', label: t.navUsers },
-		{ id: 'questions', label: t.navQuestions },
-		{ id: 'categories', label: t.navCategories },
-		{ id: 'answers', label: t.navAnswers },
-		{ id: 'results', label: t.navResults }
-	];
+	}));
+	const navItems = $derived([
+		{ id: 'overview' as View, label: t.navOverview },
+		{ id: 'users' as View, label: t.navUsers },
+		{ id: 'questions' as View, label: t.navQuestions },
+		{ id: 'categories' as View, label: t.navCategories },
+		{ id: 'answers' as View, label: t.navAnswers },
+		{ id: 'results' as View, label: t.navResults }
+	]);
 
 	let adminState = $state<AdminState>(initialAdminData.adminState as unknown as AdminState);
 	let categories = $state<AdminCategory[]>(initialAdminData.categories as AdminCategory[]);
@@ -156,6 +161,21 @@ import {
 	let categoryMutationQueued = $state(false);
 	let questionMutationPending = $state(false);
 	let busyKeys = $state<string[]>([]);
+	let loadedLocale = $state(initialAdminData.locale);
+
+	$effect(() => {
+		if (data.locale === loadedLocale) return;
+		loadedLocale = data.locale;
+		const currentDraft = draft;
+		const currentSelectedQuestionId = selectedQuestionId;
+		adminState = data.adminState as unknown as AdminState;
+		categories = data.categories as AdminCategory[];
+		if (currentDraft) {
+			const refreshedDraft = adminState.questions.find((question) => question.id === currentDraft.id);
+			draft = refreshedDraft ? { ...refreshedDraft } : null;
+		}
+		selectedQuestionId = currentSelectedQuestionId;
+	});
 
 	const sectionTitle = $derived({
 		overview: t.overviewTitle,
@@ -204,7 +224,7 @@ import {
 			const response = await fetch('/api/admin/state', {
 				method: 'PUT',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(adminState)
+				body: JSON.stringify({ ...adminState, locale: localeContext.locale })
 			});
 			if (!response.ok) {
 				let message: string = t.saveFailure;
@@ -240,46 +260,47 @@ import {
 		importReport = '';
 	}
 
+	const typeLabels = $derived<Record<QuestionType, string>>({
+		directions: t.typeDirections,
+		scale: t.typeScale,
+		multi: t.typeMulti,
+		single: t.typeSingle,
+		essay: t.typeEssay,
+		shortText: t.typeShortText,
+		numeric: t.typeNumeric,
+		familiarity: t.typeFamiliarity,
+		dropdown: t.typeDropdown,
+		currency: t.typeCurrency
+	});
+
 	function typeLabel(type: QuestionType): string {
-		const labels: Record<QuestionType, string> = {
-			directions: t.typeDirections,
-			scale: t.typeScale,
-			multi: t.typeMulti,
-			single: t.typeSingle,
-			essay: t.typeEssay,
-			shortText: t.typeShortText,
-			numeric: t.typeNumeric,
-			familiarity: t.typeFamiliarity,
-			dropdown: t.typeDropdown,
-			currency: t.typeCurrency
-		};
-		return labels[type];
+		return typeLabels[type];
 	}
 
-	const publicationLabels: Record<PublicationState, string> = {
+	const publicationLabels = $derived<Record<PublicationState, string>>({
 		live: t.publicationLive,
 		new: t.publicationNew,
 		changed: t.publicationChanged,
 		removing: t.publicationRemoving,
 		draft: t.publicationDraft,
 		retired: t.publicationRetired
-	};
-	const publicationHints: Record<PublicationState, string> = {
+	});
+	const publicationHints = $derived<Record<PublicationState, string>>({
 		live: t.publicationLiveHint,
 		new: t.publicationNewHint,
 		changed: t.publicationChangedHint,
 		removing: t.publicationRemovingHint,
 		draft: t.publicationDraftHint,
 		retired: t.publicationRetiredHint
-	};
-	const publicationFieldLabels: Record<string, string> = {
+	});
+	const publicationFieldLabels = $derived<Record<string, string>>({
 		category: t.publicationFieldCategory, type: t.publicationFieldType, prompt: t.publicationFieldPrompt,
 		description: t.publicationFieldDescription, required: t.publicationFieldRequired, skippable: t.publicationFieldSkippable,
 		options: t.publicationFieldOptions, min: t.publicationFieldMin, max: t.publicationFieldMax,
 		minLabel: t.publicationFieldMinLabel, maxLabel: t.publicationFieldMaxLabel, maxLength: t.publicationFieldMaxLength,
 		numericOnly: t.publicationFieldNumericOnly, showWhen: t.publicationFieldShowWhen, skipWhen: t.publicationFieldSkipWhen,
 		order: t.publicationFieldOrder
-	};
+	});
 
 	function publicationOf(question: AdminQuestion): QuestionPublication {
 		return publication.byQuestion.get(question.id) ?? { state: 'draft', changes: [] };

@@ -5,10 +5,12 @@ import { resolveSurveyAvailability } from '../../lib/server/survey-availability'
 import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, publishedSurveyStatuses, retiredQuestionStatus, surveyStatuses } from '../../lib/server/admin-documents';
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
 import { surveyCategoriesFor, toParticipantQuestion } from '../../lib/server/survey-questions';
+import { type Locale } from '../../lib/locales';
 
 export const prerender = false;
 
-export const load: PageServerLoad = async ({ url, locals }) => {
+export const load: PageServerLoad = async ({ url, locals, parent }) => {
+	const locale: Locale = typeof parent === 'function' ? (await parent()).locale : 'en';
 	const previewQueryValue = '1';
 	const ascendingSortDirection = 1;
 	const preview = url.searchParams.get('preview') === previewQueryValue;
@@ -20,7 +22,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		const categories = await surveyCategoriesFor(database, defaultSurveyId);
 		const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
 		return { routeMode: 'preview' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
-			const question = toParticipantQuestion(document, categories);
+			const question = toParticipantQuestion(document, categories, locale);
 			return question ? [question] : [];
 		}), isAuthenticated: Boolean(locals.user) };
 	}
@@ -69,7 +71,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const documents = selectPublishedQuestionDocuments(surveyDocument, fallbackDocuments);
 	const categories = await surveyCategoriesFor(database, defaultSurveyId);
 	return { routeMode: 'participant' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
-		const question = toParticipantQuestion(document, categories);
+		const question = toParticipantQuestion(document, categories, locale);
 		return question ? [question] : [];
 	}), isAuthenticated: Boolean(locals.user) };
 };
