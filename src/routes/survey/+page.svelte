@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { Check } from '@lucide/svelte';
@@ -43,6 +44,7 @@
 	type Stage = 'intro' | 'survey' | 'review' | 'complete';
 	type SurveySection = { id: string; categoryKey: string; title: string; total: number };
 	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
+	let previewSource = $state<'admin' | 'invite'>(initialSurveyData.previewSource ?? 'admin');
 	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
 	let activeQuestions = $state<SurveyQuestion[]>(initialSurveyData.questions);
 	const activeSections = $derived(createSections(activeQuestions));
@@ -400,7 +402,7 @@
 
 	function exitPreview() {
 		if (routeMode !== 'preview') return;
-		window.location.assign('/admin');
+		void goto(previewSource === 'admin' ? '/admin' : '/');
 	}
 
 	function focusQuestion(questionId: string) {
@@ -491,7 +493,7 @@
 				<p class="intro-summary">{routeMode === 'preview' ? t.previewIntroSummary : t.introSummary}</p>
 				<div class="intro-facts"><span>◷ {t.introTime}</span><span>{t.introQuestions}</span></div>
 				<button class="button primary" type="button" onclick={startSurvey} disabled={routeMode === 'participant' && !data.isAuthenticated}>{routeMode === 'preview' ? t.previewDraftAction : t.startSurvey} <span aria-hidden="true">→</span></button>
-				{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
+				{#if routeMode === 'preview'}<a class="quiet-button" href={previewSource === 'admin' ? '/admin' : '/'}>← {previewSource === 'admin' ? t.backToAdministration : t.returnToPublicSite}</a>{/if}
 			</div>
 			<aside class="intro-privacy">
 				<p class="eyebrow">{routeMode === 'preview' ? t.previewPrivacyTitle : t.introPrivacyTitle}</p>
@@ -650,7 +652,7 @@
 				</div>
 				<div class="survey-controls">
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
-					{#if routeMode === 'preview'}<a class="quiet-button" href="/admin">← {t.backToAdministration}</a>{/if}
+					{#if routeMode === 'preview'}<a class="quiet-button" href={previewSource === 'admin' ? '/admin' : '/'}>← {previewSource === 'admin' ? t.backToAdministration : t.returnToPublicSite}</a>{/if}
 					<span>{t.sectionProgress.replace('{done}', String(currentSectionProgress?.done ?? 0)).replace('{total}', String(currentSectionProgress?.total ?? 0))}</span>
 					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
