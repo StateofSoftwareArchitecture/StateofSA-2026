@@ -25,14 +25,14 @@ describe('seedDemoAccounts', () => {
 		expect(fake.collection).not.toHaveBeenCalled();
 	});
 
-	it('does not seed privileged demo accounts in a production build', async () => {
+	it('seeds demo accounts in a production container when explicitly enabled', async () => {
 		vi.stubEnv('DEMO_AUTH', 'true');
 		environment.dev = false;
 		const fake = database();
 
 		await seedDemoAccounts(fake.database);
 
-		expect(fake.collection).not.toHaveBeenCalled();
+		expect(fake.updateOne).toHaveBeenCalledTimes(2);
 	});
 
 	it('upserts deterministic staff and participant demo accounts when enabled', async () => {
@@ -57,20 +57,19 @@ describe('seedDemoAccounts', () => {
 	});
 
 	describe('local demo requests', () => {
-		it('requires the development server, a local hostname and a loopback client', () => {
+		it('requires a local hostname and a loopback client', () => {
 			vi.stubEnv('DEMO_AUTH', 'true');
 			const localhost = new URL('http://localhost:5173');
 			expect(isLocalDemoRequest(localhost, () => '127.0.0.1')).toBe(true);
+			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(true);
 			expect(isLocalDemoRequest(localhost, () => '203.0.113.1')).toBe(false);
 			expect(isLocalDemoRequest(new URL('http://example.com'), () => '127.0.0.1')).toBe(false);
-			environment.dev = false;
-			expect(isLocalDemoRequest(localhost, () => '127.0.0.1')).toBe(false);
 		});
 
-		it('disables demo auth when NODE_ENV is production', () => {
+		it('allows explicitly enabled demo auth when NODE_ENV is production', () => {
 			vi.stubEnv('DEMO_AUTH', 'true');
 			vi.stubEnv('NODE_ENV', 'production');
-			expect(isLocalDemoRequest(new URL('http://localhost'), () => '127.0.0.1')).toBe(false);
+			expect(isLocalDemoRequest(new URL('http://localhost'), () => '127.0.0.1')).toBe(true);
 		});
 	});
 
