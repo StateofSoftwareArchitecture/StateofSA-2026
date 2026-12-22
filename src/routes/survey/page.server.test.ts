@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { getDatabase, listCategories } = vi.hoisted(() => ({ getDatabase: vi.fn(), listCategories: vi.fn() }));
+const { getDatabase, listCategories, resolveInvite } = vi.hoisted(() => ({
+	getDatabase: vi.fn(),
+	listCategories: vi.fn(),
+	resolveInvite: vi.fn()
+}));
 vi.mock('../../lib/server/mongodb', () => ({ getDatabase }));
 vi.mock('../../lib/server/categories', () => ({ listCategories }));
+vi.mock('../../lib/server/survey-preview-invites', () => {
+	class MockSurveyPreviewInviteService {
+		resolveInvite(token: string) {
+			return resolveInvite(token);
+		}
+	}
+	return { SurveyPreviewInviteService: MockSurveyPreviewInviteService };
+});
 
 const { load } = await import('./+page.server');
 
@@ -23,7 +35,11 @@ const publishedQuestion: {
 	surveyId: 'main-survey'
 };
 const draftQuestion = { ...publishedQuestion, prompt: { EN: 'Draft text' } };
-type SurveyRouteResult = { routeMode: string; questions: Array<{ id: string; category?: string; prompt: string; skippable?: boolean }> };
+type SurveyRouteResult = {
+	routeMode: string;
+	previewSource?: string;
+	questions: Array<{ id: string; category?: string; prompt: string; skippable?: boolean }>;
+};
 
 function setupDatabase() {
 	listCategories.mockResolvedValue([]);
@@ -64,6 +80,61 @@ describe('survey publication route', () => {
 		expect(preview.routeMode).toBe('preview');
 		expect(preview.questions[0]?.prompt).toBe('Draft text');
 		expect(findQuestions).toHaveBeenCalledOnce();
+	});
+
+	it('keeps preview=1 administrator-only before accessing survey data', async () => {
+		setupDatabase();
+		getDatabase.mockClear();
+
+		await expect(load({
+			url: new URL('http://localhost/survey?preview=1'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0])).rejects.toMatchObject({
+			status: 403
+		});
+		expect(getDatabase).not.toHaveBeenCalled();
+	});
+
+	it('loads current drafts for a valid invite without authenticating the visitor', async () => {
+		const findQuestions = setupDatabase();
+		resolveInvite.mockResolvedValue({
+			surveyId: 'main-survey',
+			email: 'reviewer@example.com',
+			expiresAt: new Date('2026-12-21T13:00:00.000Z')
+		});
+
+		const preview = await load({
+			url: new URL('http://localhost/survey?invite=opaque-token'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0]) as SurveyRouteResult;
+
+		expect(preview).toMatchObject({
+			routeMode: 'preview',
+			previewSource: 'invite',
+			questions: [{ prompt: 'Draft text' }]
+		});
+		expect(resolveInvite).toHaveBeenCalledWith('opaque-token');
+		expect(findQuestions).toHaveBeenCalledOnce();
+	});
+
+	it('returns not found for an unknown invite token', async () => {
+		setupDatabase();
+		resolveInvite.mockResolvedValue(null);
+
+		await expect(load({
+			url: new URL('http://localhost/survey?invite=unknown'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0])).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('returns gone at the exact invite expiry boundary', async () => {
+		setupDatabase();
+		resolveInvite.mockResolvedValue({ status: 'expired' });
+
+		await expect(load({
+			url: new URL('http://localhost/survey?invite=expired'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0])).rejects.toMatchObject({ status: 410 });
 	});
 
 	it('resolves a renamed category from the canonical ID while preserving the legacy fallback', async () => {
