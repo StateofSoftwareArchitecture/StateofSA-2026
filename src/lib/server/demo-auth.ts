@@ -1,4 +1,3 @@
-import { dev } from '$app/env';
 import type { Db } from 'mongodb';
 import { getDatabase } from './mongodb';
 
@@ -15,13 +14,22 @@ const demoAccounts: DemoAccount[] = [
 ];
 
 export function isDemoAuthEnabled(): boolean {
-	return dev && process.env.NODE_ENV !== 'production' && process.env.DEMO_AUTH === 'true';
+	return process.env['DEMO_AUTH'] === 'true';
+}
+
+function isLocalDemoClient(address: string): boolean {
+	const normalized = address.replace(/^::ffff:/, '');
+	if (['127.0.0.1', '::1'].includes(normalized)) return true;
+	if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) return true;
+
+	const private172 = normalized.match(/^172\.(\d{1,3})\./);
+	return private172 ? Number(private172[1]) >= 16 && Number(private172[1]) <= 31 : false;
 }
 
 export function isLocalDemoRequest(url: URL, getClientAddress: () => string): boolean {
 	return isDemoAuthEnabled()
 		&& ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-		&& ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress());
+		&& isLocalDemoClient(getClientAddress());
 }
 
 export function isDemoAccount(id: string): boolean {
