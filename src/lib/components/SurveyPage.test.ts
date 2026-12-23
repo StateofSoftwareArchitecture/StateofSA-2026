@@ -92,6 +92,20 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+it('shows the survey language notice before the participant starts', () => {
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: true
+		}
+	} as never);
+
+	expect(screen.getByRole('note', { name: /questions are currently available in english/i })).toBeTruthy();
+});
+
 it('lets an invited preview reach review without submitting and exits to the public site', async () => {
 	vi.stubGlobal('scrollTo', vi.fn());
 	const fetch = vi.fn();
