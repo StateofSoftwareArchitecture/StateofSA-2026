@@ -514,6 +514,7 @@
 				<p>{routeMode === 'preview' ? t.previewPrivacy : t.introPrivacy}</p>
 				<div class="privacy-rule"></div>
 				<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
+				{#if routeMode !== 'preview'}<p class="prototype-notice" role="note">{t.questionsLanguageNotice}</p>{/if}
 			</aside>
 		</div>
 	{:else if stage === 'survey'}
