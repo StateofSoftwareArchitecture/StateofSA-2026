@@ -28,31 +28,31 @@ describe('locale registry', () => {
 	});
 
 	it('keeps every locale dictionary structurally aligned with English', () => {
-		expect(Object.keys(ptSurveyUi)).toEqual(Object.keys(enSurveyUi));
-		expect(ptQuestions).toHaveLength(enQuestions.length);
-		expect(ptQuestions.map(({ id }) => id)).toEqual(enQuestions.map(({ id }) => id));
-		expect(shapeOf(ptQuestions)).toEqual(shapeOf(enQuestions));
-		expect(Object.keys(ptAdminUi)).toEqual(Object.keys(enAdminUi));
-		expect(Object.keys(ptCommonUi)).toEqual(Object.keys(enCommonUi));
-		expect(Object.keys(ptHomeUi)).toEqual(Object.keys(enHomeUi));
-		expect(translationsFor('pt-BR')).toMatchObject({ surveyUi: ptSurveyUi, surveyQuestions: ptQuestions, adminUi: ptAdminUi, commonUi: ptCommonUi, homeUi: ptHomeUi });
+		const catalogs = [
+			{ locale: 'pt-BR' as const, surveyUi: ptSurveyUi, questions: ptQuestions, adminUi: ptAdminUi, commonUi: ptCommonUi, homeUi: ptHomeUi },
+			{ locale: 'es' as const, surveyUi: esSurveyUi, questions: esQuestions, adminUi: esAdminUi, commonUi: esCommonUi, homeUi: esHomeUi },
+			{ locale: 'uk-UA' as const, surveyUi: ukSurveyUi, questions: ukQuestions, adminUi: ukAdminUi, commonUi: ukCommonUi, homeUi: ukHomeUi }
+		];
+		for (const catalog of catalogs) {
+			expect(Object.keys(catalog.surveyUi)).toEqual(Object.keys(enSurveyUi));
+			expect(catalog.questions).toHaveLength(enQuestions.length);
+			expect(catalog.questions.map(({ id }) => id)).toEqual(enQuestions.map(({ id }) => id));
+			expect(shapeOf(catalog.questions)).toEqual(shapeOf(enQuestions));
+			expect(Object.keys(catalog.adminUi)).toEqual(Object.keys(enAdminUi));
+			expect(Object.keys(catalog.commonUi)).toEqual(Object.keys(enCommonUi));
+			expect(Object.keys(catalog.homeUi)).toEqual(Object.keys(enHomeUi));
+			expect(translationsFor(catalog.locale)).toMatchObject({
+				surveyUi: catalog.surveyUi,
+				surveyQuestions: catalog.questions,
+				adminUi: catalog.adminUi,
+				commonUi: catalog.commonUi,
+				homeUi: catalog.homeUi
+			});
+		}
 	});
-		expect(Object.keys(esSurveyUi)).toEqual(Object.keys(enSurveyUi));
-		expect(esQuestions).toHaveLength(enQuestions.length);
-		expect(shapeOf(esQuestions)).toEqual(shapeOf(enQuestions));
-		expect(Object.keys(esAdminUi)).toEqual(Object.keys(enAdminUi));
-		expect(Object.keys(esCommonUi)).toEqual(Object.keys(enCommonUi));
-		expect(Object.keys(esHomeUi)).toEqual(Object.keys(enHomeUi));
-		expect(translationsFor('es')).toMatchObject({ surveyUi: esSurveyUi, surveyQuestions: esQuestions, adminUi: esAdminUi, commonUi: esCommonUi, homeUi: esHomeUi });
+});
 
-		expect(Object.keys(ukSurveyUi)).toEqual(Object.keys(enSurveyUi));
-		expect(ukQuestions).toHaveLength(enQuestions.length);
-		expect(shapeOf(ukQuestions)).toEqual(shapeOf(enQuestions));
-		expect(Object.keys(ukAdminUi)).toEqual(Object.keys(enAdminUi));
-		expect(Object.keys(ukCommonUi)).toEqual(Object.keys(enCommonUi));
-		expect(Object.keys(ukHomeUi)).toEqual(Object.keys(enHomeUi));
-		expect(translationsFor('uk-UA')).toMatchObject({ surveyUi: ukSurveyUi, surveyQuestions: ukQuestions, adminUi: ukAdminUi, commonUi: ukCommonUi, homeUi: ukHomeUi });
-
+describe('locale content', () => {
 	it('contains human-facing Portuguese values', () => {
 		expect(ptSurveyUi.startSurvey).toBe('Iniciar pesquisa');
 		expect(ptAdminUi.pageTitle).toBe('Área de administração');
@@ -63,6 +63,34 @@ describe('locale registry', () => {
 		expect(ptHomeUi.heroTitleLine1).toBe(enHomeUi.heroTitleLine1);
 		expect(ptHomeUi.heroTitleLine2).toBe(enHomeUi.heroTitleLine2);
 		expect(ptHomeUi.heroTitleLine3).toBe(enHomeUi.heroTitleLine3);
+	});
+
+	it('keeps preview invite controls available in every locale', () => {
+		const inviteKeys = [
+			'inviteEmailsLabel',
+			'inviteEmailsDescription',
+			'inviteEmailsRequired',
+			'inviteEmailsInvalid',
+			'inviteExpiryLabel',
+			'inviteGenerate',
+			'inviteGenerating',
+			'inviteGeneratedSummary',
+			'inviteResultsTitle',
+			'inviteExpiresAt',
+			'inviteStatusSent',
+			'inviteStatusFailed',
+			'inviteStatusUnavailable',
+			'inviteCopy',
+			'inviteCopied',
+			'inviteCopyFailure',
+			'inviteDeliveryFailure'
+		] as const;
+		for (const catalog of [ptAdminUi, esAdminUi, ukAdminUi]) {
+			for (const key of inviteKeys) {
+				expect(catalog[key]).toEqual(expect.any(String));
+				expect(catalog[key].trim()).not.toBe('');
+			}
+		}
 	});
 
 	it('contains human-facing Spanish and Ukrainian values while preserving the survey title', () => {
