@@ -8,24 +8,60 @@ import { listCategories } from './categories';
 
 type SurveyCategory = { name: string; skippable: boolean; hidden: boolean; retired: boolean };
 
-export function toParticipantQuestion(document: Record<string, unknown>, categories: ReadonlyMap<string, SurveyCategory>, locale: Locale = 'en'): (SurveyQuestion & { status?: string }) | null {
-	const categoryId = typeof document.categoryId === 'string' ? document.categoryId.trim() : '';
-	const normalizedCategoryName = normalizeQuestionCategory(document.category);
-	const category = categories.get(categoryId) ?? categories.get(normalizedCategoryName.toLowerCase());
-	if (document.status === retiredQuestionStatus || category?.retired) return null;
+function hasLocalizedValue(value: unknown, locale: Locale): boolean {
+	if (!value || typeof value !== 'object') return false;
+	const selected = (value as Record<string, unknown>)[locale];
+	return typeof selected === 'string' && Boolean(selected.trim());
+}
+
+function hasLocalizedOptionValue(value: unknown, locale: Locale): boolean {
+	if (!Array.isArray(value)) return false;
+	return value.some((option) => {
+		if (!option || typeof option !== 'object') return false;
+		const raw = option as Record<string, unknown>;
+		return hasLocalizedValue(raw.label, locale) || hasLocalizedOptionValue(raw.subOptions, locale);
+	});
+}
+
+function localizedQuestionValue(value: unknown, fallback: unknown, locale: Locale): string | undefined {
+	if (locale !== 'en' && !hasLocalizedValue(value, locale) && typeof fallback === 'string') return fallback;
+	return localizedText(value, locale);
+}
+
+function localizedQuestionOptions(document: Record<string, unknown>, catalogQuestion: SurveyQuestion | undefined, locale: Locale): SurveyQuestion['options'] {
+	if (document.type === 'familiarity') return undefined;
+	const value = hasLocalizedOptionValue(document.options, locale) || !catalogQuestion?.options ? document.options : catalogQuestion.options;
+	return normalizeSurveyOptions(value, locale);
+}
+
+function questionText(value: unknown, fallback: unknown, locale: Locale): string {
+	return localizedQuestionValue(value, fallback, locale) ?? String(value ?? '');
+}
+
+function questionCategory(category: SurveyCategory | undefined, fallback: string, locale: Locale): string {
+	return category?.hidden ? translationsFor(locale).surveyUi.uncategorizedQuestionGroup : category?.name ?? fallback;
+}
+
+function buildParticipantQuestion(
+	document: Record<string, unknown>,
+	category: SurveyCategory | undefined,
+	normalizedCategoryName: string,
+	catalogQuestion: SurveyQuestion | undefined,
+	locale: Locale
+): SurveyQuestion & { status?: string } {
 	return {
 		id: String(document.id),
-		category: category?.hidden ? translationsFor(locale).surveyUi.uncategorizedQuestionGroup : category?.name ?? normalizedCategoryName,
-		categoryId: categoryId || undefined,
+		category: questionCategory(category, normalizedCategoryName, locale),
+		categoryId: typeof document.categoryId === 'string' ? document.categoryId.trim() || undefined : undefined,
 		type: document.type as SurveyQuestion['type'],
-		prompt: localizedText(document.prompt, locale) ?? String(document.prompt ?? ''),
-		description: localizedText(document.description, locale),
+		prompt: questionText(document.prompt, catalogQuestion?.prompt, locale),
+		description: localizedQuestionValue(document.description, catalogQuestion?.description, locale),
 		required: Boolean(document.required),
-		options: document.type === 'familiarity' ? undefined : normalizeSurveyOptions(document.options, locale),
+		options: localizedQuestionOptions(document, catalogQuestion, locale),
 		min: document.min as number | undefined,
 		max: document.max as number | undefined,
-		minLabel: localizedText(document.minLabel, locale),
-		maxLabel: localizedText(document.maxLabel, locale),
+		minLabel: localizedQuestionValue(document.minLabel, catalogQuestion?.minLabel, locale),
+		maxLabel: localizedQuestionValue(document.maxLabel, catalogQuestion?.maxLabel, locale),
 		maxLength: document.maxLength as number | undefined,
 		numericOnly: document.numericOnly as boolean | undefined,
 		page: document.page as number | undefined,
@@ -34,6 +70,15 @@ export function toParticipantQuestion(document: Record<string, unknown>, categor
 		skipWhen: document.skipWhen as SurveyQuestion['skipWhen'],
 		status: document.status as string | undefined
 	};
+}
+
+export function toParticipantQuestion(document: Record<string, unknown>, categories: ReadonlyMap<string, SurveyCategory>, locale: Locale = 'en'): (SurveyQuestion & { status?: string }) | null {
+	const categoryId = typeof document.categoryId === 'string' ? document.categoryId.trim() : '';
+	const normalizedCategoryName = normalizeQuestionCategory(document.category);
+	const category = categories.get(categoryId) ?? categories.get(normalizedCategoryName.toLowerCase());
+	if (document.status === retiredQuestionStatus || category?.retired) return null;
+	const catalogQuestion = translationsFor(locale).surveyQuestions.find((question) => question.id === String(document.id));
+	return buildParticipantQuestion(document, category, normalizedCategoryName, catalogQuestion, locale);
 }
 
 export async function surveyCategoriesFor(database: Parameters<typeof listCategories>[0], surveyId: string): Promise<ReadonlyMap<string, SurveyCategory>> {
