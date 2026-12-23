@@ -50,8 +50,8 @@ const authenticatedUser = (roles: string[]) => ({
 	roles
 });
 
-function event(routeId: string, requestUrl = `http://localhost${routeId}`) {
-	const request = new Request(requestUrl);
+function event(routeId: string, requestUrl = `http://localhost${routeId}`, method = 'GET') {
+	const request = new Request(requestUrl, { method });
 	return {
 		cookies: {},
 		locals: {},
@@ -85,6 +85,44 @@ describe('server hook composition', () => {
 		).rejects.toMatchObject({
 			status: 303,
 			location: '/login?redirectTo=%2Fadmin%3Ftab%3Dusers'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('keeps ordinary unauthenticated survey requests protected', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('should not resolve'));
+
+		await expect(handle({ event: event('/survey'), resolve } as never)).rejects.toMatchObject({
+			status: 303,
+			location: '/login?redirectTo=%2Fsurvey'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('allows unauthenticated GET invite previews through to the loader', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('invite preview'));
+
+		const response = await handle({
+			event: event('/survey', 'http://localhost/survey?invite=opaque-token'),
+			resolve
+		} as never);
+
+		expect(await response.text()).toBe('invite preview');
+		expect(resolve).toHaveBeenCalledOnce();
+	});
+
+	it('keeps invite-bearing survey POST requests protected', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('should not resolve'));
+
+		await expect(handle({
+			event: event('/survey', 'http://localhost/survey?invite=opaque-token', 'POST'),
+			resolve
+		} as never)).rejects.toMatchObject({
+			status: 303,
+			location: '/login?redirectTo=%2Fsurvey%3Finvite%3Dopaque-token'
 		});
 		expect(resolve).not.toHaveBeenCalled();
 	});

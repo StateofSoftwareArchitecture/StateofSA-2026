@@ -82,6 +82,17 @@ pnpm dev
 
 The same variable can be exported before starting the Compose stack. This integration intentionally does not upload source maps; keep Sentry credentials and all other secret values out of `compose.yml`, images, logs, and committed files.
 
+## Error Monitoring
+
+Sentry error monitoring and server tracing are optional and disabled when `PUBLIC_SENTRY_DSN` is empty. The DSN is intentionally public configuration, not a secret:
+
+```sh
+export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+pnpm dev
+```
+
+The same variable can be exported before starting the Compose stack. This integration intentionally does not upload source maps; keep Sentry credentials and all other secret values out of `compose.yml`, images, logs, and committed files.
+
 ## Current Application
 
 This repository runs SvelteKit with the Node adapter. Survey, profile, and admin route loads read MongoDB server-side; survey submissions and admin mutations are sent to MongoDB-backed endpoints. The application database defaults to `stateofsa-2026-stg` and can be changed with `MONGODB_DB`. Sign-in sessions are stored in MongoDB and protected routes enforce participant or administrator access on the server.
@@ -94,6 +105,9 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 
 - [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
 - [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Production environment](docs/PRODUCTION_ENVIRONMENT.md) — production variables, secrets, and deployment checklist
+- [Production runbook](docs/PRODUCTION_RUNBOOK.md) — container contract, smoke checks, rollback, and operational behavior
+- [Sentry troubleshooting](docs/SENTRY_TROUBLESHOOTING.md) — diagnose missing events and dashboard configuration
 - [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
 
 ## Routes
@@ -106,6 +120,7 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 - `/profile/results/<id>` — A participant's own completed survey responses
 - `/survey` — Authenticated participant entry point; closed until a survey is published and open
 - `/survey?preview=1` — Administrator-only draft preview
+- `/survey?invite=<temporary-token>` — Expiring preview invitation link for a draft reviewer; answers are temporary and never submitted
 - `/admin` — Administrator-only portal
 
 ## Development
