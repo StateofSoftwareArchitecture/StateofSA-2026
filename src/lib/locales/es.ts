@@ -479,7 +479,24 @@ export const adminUi = {
 	typeNumeric: 'Numérico',
 	typeFamiliarity: 'Familiaridad',
 	typeDropdown: 'Menú desplegable',
-	typeCurrency: 'Moneda (ISO 4217)'
+	typeCurrency: 'Moneda (ISO 4217)',
+	inviteEmailsLabel: 'Direcciones de correo para invitaciones',
+	inviteEmailsDescription: 'Introduce direcciones separadas por comas o saltos de línea para invitaciones de vista previa del borrador.',
+	inviteEmailsRequired: 'Introduce al menos una dirección de correo.',
+	inviteEmailsInvalid: 'Introduce direcciones de correo válidas antes de generar las invitaciones.',
+	inviteExpiryLabel: 'Caducidad de la invitación',
+	inviteGenerate: 'Generar y enviar invitaciones de vista previa',
+	inviteGenerating: 'Generando invitaciones de vista previa…',
+	inviteGeneratedSummary: 'Se generaron {count} invitación(es) de vista previa.',
+	inviteResultsTitle: 'Invitaciones de vista previa generadas',
+	inviteExpiresAt: 'Caduca',
+	inviteStatusSent: 'enviada',
+	inviteStatusFailed: 'fallida',
+	inviteStatusUnavailable: 'no disponible',
+	inviteCopy: 'Copiar enlace de invitación',
+	inviteCopied: 'Enlace de invitación copiado.',
+	inviteCopyFailure: 'No se pudo copiar el enlace de invitación. Usa la URL visible.',
+	inviteDeliveryFailure: 'No se pudieron enviar las invitaciones de vista previa.'
 } as const;
 
 export const homeUi = {
