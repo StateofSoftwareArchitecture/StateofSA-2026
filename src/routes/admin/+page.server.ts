@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
 import { normalizeQuestionCategory } from '../../lib/admin/admin-model';
+import { normalizeSurveyOptions } from '../../lib/survey/model';
 import { ensureCategories, listCategories } from '../../lib/server/categories';
 import { defaultSurveyId, publishedQuestionStatus, publishedSurveyStatuses } from '../../lib/server/admin-documents';
 
@@ -41,9 +42,11 @@ export const load: PageServerLoad = async () => {
 				id: String(question.id), category: normalizeQuestionCategory(question.category), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
-				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
+				required: Boolean(question.required), skippable: question.skippable === true, options: question.type === 'familiarity' ? undefined : normalizeSurveyOptions(question.options), min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
-				page: question.page, showWhen: question.showWhen, skipWhen: question.skipWhen, status: question.status ?? 'draft'
+				page: question.page, showWhen: question.showWhen, skipWhen: question.skipWhen, status: question.status ?? 'draft',
+				retiredFromCategoryId: typeof question.retiredFromCategoryId === 'string' ? question.retiredFromCategoryId : undefined,
+				retiredFromCategory: typeof question.retiredFromCategory === 'string' ? question.retiredFromCategory : undefined
 			})),
 			users: (accounts as Array<Record<string, unknown>>).map((account) => ({
 				id: String(account.id), name: String(account.name ?? account.email), email: String(account.email),
@@ -54,13 +57,14 @@ export const load: PageServerLoad = async () => {
 				active: answer.active !== false, usedBy: (answer.usedByQuestionIds as string[] | undefined) ?? []
 			})),
 			locked: Boolean(lock?.locked),
-			surveyPublished: Boolean(survey && publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number])),
+			surveyPublished: Boolean(survey && (survey.status === 'closed' || publishedSurveyStatuses.includes(survey.status as typeof publishedSurveyStatuses[number]))),
+			surveyClosed: survey?.status === 'closed',
 			expectedLaunchDate: typeof survey?.expectedLaunchDate === 'string' ? survey.expectedLaunchDate : survey?.expectedLaunchDate instanceof Date ? survey.expectedLaunchDate.toISOString().slice(0, 10) : '',
 			publishedQuestions: publishedQuestionDocuments.map((question) => ({
 				id: String(question.id), category: String(question.category ?? ''), categoryId: typeof question.categoryId === 'string' ? question.categoryId.trim() || undefined : undefined, type: question.type,
 				prompt: typeof question.prompt === 'object' ? String((question.prompt as Record<string, unknown>).EN ?? '') : String(question.prompt ?? ''),
 				description: typeof question.description === 'object' ? String((question.description as Record<string, unknown>).EN ?? '') : question.description,
-				required: Boolean(question.required), options: question.options ?? [], min: question.min, max: question.max,
+				required: Boolean(question.required), skippable: question.skippable === true, options: question.type === 'familiarity' ? undefined : normalizeSurveyOptions(question.options), min: question.min, max: question.max,
 				minLabel: question.minLabel, maxLabel: question.maxLabel, maxLength: question.maxLength, numericOnly: question.numericOnly,
 				page: question.page, showWhen: question.showWhen, status: publishedQuestionStatus
 			}))

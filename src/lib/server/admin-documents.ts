@@ -6,7 +6,8 @@ export const surveyStatuses = {
 	draft: 'draft',
 	published: 'published',
 	active: 'active',
-	forthcoming: 'forthcoming'
+	forthcoming: 'forthcoming',
+	closed: 'closed'
 } as const;
 export const publishedSurveyStatuses = [surveyStatuses.published, surveyStatuses.active] as const;
 export const forthcomingSurveyStatuses = [surveyStatuses.draft, surveyStatuses.forthcoming] as const;
@@ -45,6 +46,7 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 		prompt: { EN: localizedText(question.prompt) },
 		description: question.description ? { EN: localizedText(question.description) } : undefined,
 		required: Boolean(question.required),
+		skippable: Boolean(question.skippable),
 		displayPosition,
 		status: question.status ?? surveyStatuses.draft,
 		category: normalizeQuestionCategory(question.category),

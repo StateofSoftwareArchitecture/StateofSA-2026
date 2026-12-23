@@ -19,7 +19,7 @@ export function resolvePublicationTransition(
 	expectedLaunchDate?: unknown,
 	now = new Date()
 ): PublicationTransition {
-	const wasPublished = previousStatus === 'published' || previousStatus === 'active';
+	const wasPublished = previousStatus === 'published' || previousStatus === 'active' || previousStatus === 'closed';
 	const version = typeof previousVersion === 'number' && Number.isInteger(previousVersion) && previousVersion >= 0 ? previousVersion : 0;
 	const publishing = nextPublished && !wasPublished;
 	const shouldNotify = publishing && isSurveyLive('published', expectedLaunchDate, now);

@@ -1,5 +1,7 @@
 export const uncategorizedCategoryName = 'Uncategorized';
 export const uncategorizedCategoryKey = 'uncategorized';
+export const retiredCategoryName = 'Retired';
+export const retiredCategoryKey = 'retired';
 
 export interface Category {
 	id: string;
@@ -7,6 +9,7 @@ export interface Category {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable: boolean;
 	normalizedName: string;
 }
 
@@ -46,10 +49,12 @@ export class CategoryNotFoundError extends CategoryError {
 }
 
 export class CategoryProtectedError extends CategoryError {
-	constructor(message = 'The Uncategorized category is protected') {
+	constructor(message = 'This reserved category cannot be changed') {
 		super('protected-category', message);
 	}
 }
+
+export const categoryInPublishedSurveyMessage = 'The published survey still lists questions in this category. Publish survey updates to refresh it, then delete the category.';
 
 export class CategoryInUseError extends CategoryError {
 	constructor(message = 'The category is in use by one or more questions') {
@@ -72,6 +77,14 @@ export function normalizeCategoryKey(name: string): string {
 	return normalizeCategoryName(name).toLowerCase();
 }
 
-export function isProtectedCategory(category: Category): boolean {
+export function isUncategorizedCategory(category: Pick<Category, 'name' | 'system'>): boolean {
 	return category.system && normalizeCategoryKey(category.name) === uncategorizedCategoryKey;
+}
+
+export function isRetiredCategory(category: Pick<Category, 'name' | 'system'>): boolean {
+	return category.system && normalizeCategoryKey(category.name) === retiredCategoryKey;
+}
+
+export function isProtectedCategory(category: Pick<Category, 'name' | 'system'>): boolean {
+	return isUncategorizedCategory(category) || isRetiredCategory(category);
 }

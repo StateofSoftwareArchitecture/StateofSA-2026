@@ -2,6 +2,22 @@ import { currencyAnswerLabel, isCurrencyAmount, isCurrencyCode, normalizeCurrenc
 
 export type QuestionType = 'directions' | 'scale' | 'multi' | 'single' | 'essay' | 'shortText' | 'numeric' | 'familiarity' | 'dropdown' | 'currency';
 
+export const familiarityChoices: readonly { id: string; subOptionIds: readonly string[] }[] = [
+	{ id: 'never-heard', subOptionIds: ['not-interested', 'interested'] },
+	{ id: 'heard', subOptionIds: ['not-interested', 'interested'] },
+	{ id: 'used', subOptionIds: ['positive', 'negative'] }
+];
+
+const familiarityLabels: Record<string, string> = {
+	'never-heard': 'Never heard of it',
+	heard: 'Heard of it',
+	used: 'Used it',
+	'not-interested': 'Not interested',
+	interested: 'Interested',
+	positive: 'Positive experience',
+	negative: 'Negative experience'
+};
+
 export interface SurveyOption {
 	id: string;
 	label: string;
@@ -10,6 +26,61 @@ export interface SurveyOption {
 	anchor?: boolean;
 	hasDetail?: boolean;
 	subOptions?: SurveyOption[];
+}
+
+export type FamiliarityLabels = {
+	neverHeard: string;
+	heard: string;
+	used: string;
+	notInterested: string;
+	interested: string;
+	positive: string;
+	negative: string;
+};
+
+export function getFamiliarityOptions(labels: FamiliarityLabels): SurveyOption[] {
+	return [
+		{
+			id: familiarityChoices[0].id,
+			label: labels.neverHeard,
+			subOptions: [
+				{ id: familiarityChoices[0].subOptionIds[0], label: labels.notInterested },
+				{ id: familiarityChoices[0].subOptionIds[1], label: labels.interested }
+			]
+		},
+		{
+			id: familiarityChoices[1].id,
+			label: labels.heard,
+			subOptions: [
+				{ id: familiarityChoices[1].subOptionIds[0], label: labels.notInterested },
+				{ id: familiarityChoices[1].subOptionIds[1], label: labels.interested }
+			]
+		},
+		{
+			id: familiarityChoices[2].id,
+			label: labels.used,
+			subOptions: [
+				{ id: familiarityChoices[2].subOptionIds[0], label: labels.positive },
+				{ id: familiarityChoices[2].subOptionIds[1], label: labels.negative }
+			]
+		}
+	];
+}
+
+export function normalizeSurveyOptions(value: unknown): SurveyOption[] {
+	if (!Array.isArray(value)) return [];
+	return value.map((option, index) => {
+		const raw = option && typeof option === 'object' ? option as Record<string, unknown> : {};
+		const localizedLabel = raw.label && typeof raw.label === 'object'
+			? (raw.label as Record<string, unknown>).EN ?? Object.values(raw.label as Record<string, unknown>)[0]
+			: raw.label;
+		return {
+			...raw,
+			id: typeof raw.id === 'string' && raw.id ? raw.id : `option-${index + 1}`,
+			label: String(localizedLabel ?? ''),
+			...(Array.isArray(raw.subOptions) ? { subOptions: normalizeSurveyOptions(raw.subOptions) } : {})
+		} as SurveyOption;
+	});
 }
 
 export type ShowWhenOperator = 'selected' | 'not-selected' | 'count-at-least' | 'count-at-most' | 'count-equals';
@@ -34,6 +105,8 @@ export interface SurveyQuestion {
 	id: string;
 	category: string;
 	categoryId?: string;
+	retiredFromCategoryId?: string;
+	retiredFromCategory?: string;
 	type: QuestionType;
 	prompt: string;
 	description?: string;
@@ -46,20 +119,38 @@ export interface SurveyQuestion {
 	maxLength?: number;
 	numericOnly?: boolean;
 	page?: number;
+	skippable?: boolean;
 	showWhen?: ShowWhen;
 	skipWhen?: ShowWhen;
 }
 
 export interface Answer {
 	status: 'answered' | 'skipped';
+	promptText?: string;
 	value?: string | string[];
+	valueText?: string | string[];
 	subValue?: string;
+	subValueText?: string;
 	detail?: string;
 	// Currency questions store the ISO 4217 code in value and the amount here.
 	amount?: string;
 }
 
 export type AnswerMap = Record<string, Answer>;
+export type NumericValidationError = 'invalid' | 'below-minimum' | 'above-maximum';
+
+export function getNumericValidationError(question: SurveyQuestion, answer: Answer | undefined): NumericValidationError | undefined {
+	if (question.type !== 'numeric' || !answer || answer.status !== 'answered') return undefined;
+
+	const rawValue = String(answer.value ?? '').trim();
+	if (!rawValue) return 'invalid';
+
+	const value = Number(rawValue);
+	if (!Number.isFinite(value)) return 'invalid';
+	if (question.min !== undefined && value < question.min) return 'below-minimum';
+	if (question.max !== undefined && value > question.max) return 'above-maximum';
+	return undefined;
+}
 
 export function normalizeShowWhen(showWhen: ShowWhen | undefined): GroupedShowWhenRule | undefined {
 	if (!showWhen) return undefined;
@@ -265,8 +356,8 @@ export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answe
 		return { status: 'answered', value, detail: detailFor(question, value, answer.detail) };
 	}
 	if (question.type === 'familiarity' && answer.subValue) {
-		const parent = question.options?.find((option) => option.id === answer.value);
-		const validSubAnswer = parent?.subOptions?.some((option) => option.id === answer.subValue);
+		const parent = familiarityChoices.find((option) => option.id === answer.value);
+		const validSubAnswer = parent?.subOptionIds.includes(answer.subValue);
 		return {
 			status: 'answered',
 			value: validSubAnswer ? parent?.id : answer.value,
@@ -280,6 +371,11 @@ export function normalizeAnswer(question: SurveyQuestion, answer: Answer): Answe
 
 export function describeAnswer(question: SurveyQuestion, answer: Answer): string | undefined {
 	if (question.type === 'currency') return currencyAnswerLabel(answer.value, answer.amount) || undefined;
+	if (question.type === 'familiarity' && typeof answer.value === 'string') {
+		const value = answer.valueText ?? familiarityLabels[answer.value] ?? answer.value;
+		const subValue = answer.subValueText ?? (answer.subValue ? familiarityLabels[answer.subValue] ?? answer.subValue : undefined);
+		return [value, subValue].filter(Boolean).join(' · ');
+	}
 	return undefined;
 }
 
@@ -299,6 +395,10 @@ function answerTextForPiping(question: SurveyQuestion, answer: Answer | undefine
 	if (!answer || answer.status !== 'answered' || answer.value === undefined) return pipedPromptFallback;
 	const described = describeAnswer(question, answer);
 	if (described) return described;
+	if (answer.valueText !== undefined) {
+		const value = Array.isArray(answer.valueText) ? answer.valueText.join(', ') : answer.valueText;
+		return [value, answer.subValueText, answer.detail].filter(Boolean).join(' · ') || pipedPromptFallback;
+	}
 	const value = Array.isArray(answer.value)
 		? answer.value.map((id) => question.options?.find((option) => option.id === id)?.label ?? id).join(', ')
 		: question.options?.find((option) => option.id === answer.value)?.label ?? String(answer.value);
@@ -351,15 +451,14 @@ function hasValidValue(question: SurveyQuestion, answer: Answer): boolean {
 		return Number.isFinite(value) && value >= (question.min ?? 1) && value <= (question.max ?? 5);
 	}
 	if (question.type === 'numeric') {
-		const value = Number(answer.value);
-		return String(answer.value ?? '').trim() !== '' && Number.isFinite(value) && value >= (question.min ?? -Infinity) && value <= (question.max ?? Infinity);
+		return getNumericValidationError(question, answer) === undefined;
 	}
 	if (question.type === 'shortText' && question.numericOnly) {
 		if (!/^\d+$/.test(String(answer.value ?? ''))) return false;
 	}
 	if (question.type === 'familiarity') {
-		const parent = question.options?.find((option) => option.id === answer.value);
-		return Boolean(parent) && (!answer.subValue || Boolean(parent?.subOptions?.some((option) => option.id === answer.subValue)));
+		const parent = familiarityChoices.find((option) => option.id === answer.value);
+		return parent !== undefined && (!answer.subValue || parent.subOptionIds.includes(answer.subValue));
 	}
 	const value = String(answer.value ?? '').trim();
 	if (!value) return false;

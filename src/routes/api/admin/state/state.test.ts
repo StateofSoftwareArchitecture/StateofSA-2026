@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { listCategories: listCategoriesMock } = vi.hoisted(() => ({ listCategories: vi.fn() }));
+vi.mock('../../../../lib/server/categories', async (importOriginal) => {
+	const original = await importOriginal() as Record<string, unknown>;
+	return { ...original, listCategories: listCategoriesMock };
+});
+
 const documents = new Map<string, Record<string, unknown>[]>();
 
 function matches(document: Record<string, unknown>, filter: Record<string, unknown>): boolean {
@@ -19,6 +25,16 @@ const uniqueKeys: Record<string, string[]> = { questions: ['surveyId', 'id'], ac
 vi.mock('../../../../lib/server/mongodb', () => ({
 	getDatabase: async () => ({
 		collection: (name: string) => ({
+			find: (filter: Record<string, unknown> = {}) => {
+				const result = () => (documents.get(name) ?? []).filter((document) => matches(document, filter));
+				const cursor = { sort: () => cursor, limit: () => cursor, toArray: async () => result() };
+				return cursor;
+			},
+			insertOne: async (document: Record<string, unknown>) => {
+				const stored = documents.get(name) ?? [];
+				stored.push(document);
+				documents.set(name, stored);
+			},
 			findOne: async (filter: Record<string, unknown>) => {
 				const stored = documents.get(name) ?? [];
 				return stored.find((document) => matches(document, filter)) ?? null;
@@ -75,13 +91,78 @@ async function save(state: Record<string, unknown>) {
 }
 
 describe('PUT /api/admin/state persistence', () => {
+	const testCategories = [
+		{ id: 'new-section-category', name: 'New section', displayPosition: 0, system: false },
+		{ id: 'roles-category', name: 'Roles', displayPosition: 1, system: false },
+		{ id: 'context-category', name: 'Context', displayPosition: 2, system: false },
+		{ id: 'uncategorized-category', name: 'Uncategorized', displayPosition: 100, system: true },
+		{ id: 'retired-category', name: 'Retired', displayPosition: 101, system: true }
+	];
+
 	beforeEach(() => {
 		documents.clear();
-		documents.set('categories', [
-			{ id: 'new-section-category', surveyId: 'main-survey', name: 'New section', normalizedName: 'new section' },
-			{ id: 'roles-category', surveyId: 'main-survey', name: 'Roles', normalizedName: 'roles' },
-			{ id: 'context-category', surveyId: 'main-survey', name: 'Context', normalizedName: 'context' }
-		]);
+		listCategoriesMock.mockResolvedValue(testCategories);
+		documents.set('categories', testCategories.map((category) => ({
+			...category,
+			surveyId: 'main-survey',
+			normalizedName: category.name.toLowerCase()
+		})));
+	});
+
+	it('assigns page numbers from category display order so the survey groups questions by category', async () => {
+		const q1 = { id: 'q-1', category: 'Roles', categoryId: 'roles-category', type: 'shortText', prompt: 'Role?', required: false, page: 99, status: 'draft' };
+		const q2 = { id: 'q-2', category: 'Context', categoryId: 'context-category', type: 'shortText', prompt: 'Context?', required: false, page: 99, status: 'draft' };
+		const q3 = { id: 'q-3', category: 'Roles', categoryId: 'roles-category', type: 'shortText', prompt: 'Title?', required: false, page: 99, status: 'draft' };
+
+		const response = await save(adminState({ questions: [q1, q2, q3] }));
+
+		expect(response.status).toBe(200);
+		const saved = documents.get('questions') ?? [];
+		// Roles is at displayPosition 1, Context is at displayPosition 2.
+		expect(saved.find((document) => document.id === 'q-1')).toMatchObject({ page: 1 });
+		expect(saved.find((document) => document.id === 'q-2')).toMatchObject({ page: 2 });
+		expect(saved.find((document) => document.id === 'q-3')).toMatchObject({ page: 1 });
+	});
+
+	it('automatically moves retired questions into Retired and restores active questions out of it', async () => {
+		const retiredQuestion = {
+			id: 'retired-q',
+			category: 'Roles',
+			categoryId: 'roles-category',
+			type: 'shortText',
+			prompt: 'Retired question',
+			required: false,
+			status: 'retired'
+		};
+		const misplacedActiveQuestion = {
+			id: 'active-q',
+			category: 'Retired',
+			categoryId: 'retired-category',
+			retiredFromCategoryId: 'roles-category',
+			retiredFromCategory: 'Roles',
+			type: 'shortText',
+			prompt: 'Active question',
+			required: false,
+			status: 'draft'
+		};
+
+		const response = await save(adminState({ questions: [retiredQuestion, misplacedActiveQuestion] }));
+
+		expect(response.status).toBe(200);
+		const saved = documents.get('questions') ?? [];
+		expect(saved.find((question) => question.id === retiredQuestion.id)).toMatchObject({
+			categoryId: 'retired-category',
+			category: 'Retired',
+			status: 'retired',
+			retiredFromCategoryId: 'roles-category',
+			retiredFromCategory: 'Roles'
+		});
+		expect(saved.find((question) => question.id === misplacedActiveQuestion.id)).toMatchObject({
+			categoryId: 'roles-category',
+			category: 'Roles',
+			status: 'draft'
+		});
+		expect(saved.find((question) => question.id === misplacedActiveQuestion.id)).not.toHaveProperty('retiredFromCategoryId');
 	});
 
 	it('saves the blank question created by the "Add question" button', async () => {
@@ -150,7 +231,8 @@ describe('PUT /api/admin/state persistence', () => {
 
 		expect(laterResponse.status).toBe(200);
 		expect(documents.get('questions')?.map((document) => document.id).sort()).toEqual(['item-1', 'item-3']);
-		expect(documents.get('questions')?.find((document) => document.id === 'item-3')).toMatchObject({ prompt: { EN: '' }, page: 2 });
+		// Page is assigned from the category display position, not the client-submitted value.
+		expect(documents.get('questions')?.find((document) => document.id === 'item-3')).toMatchObject({ prompt: { EN: '' }, page: 0 });
 		expect(documents.get('categories')?.[0]).toHaveProperty('activeWriters', 0);
 	});
 

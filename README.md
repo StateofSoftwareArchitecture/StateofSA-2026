@@ -18,7 +18,7 @@ Publishing makes a validated survey version available for participation during i
 
 ## Survey Capabilities
 
-The questionnaire supports directions, scale, single-select, multiselect, essay, short-text, numeric, and familiarity questions. Administrators can configure required questions, validation, ordering, branching, display and skip rules, response randomization, and reusable answer options. Participants can review their responses before submitting, and skipped items retain a distinct response status.
+The questionnaire supports directions, scale, single-select, multiselect, essay, short-text, numeric, and familiarity questions. Familiarity questions use built-in response choices; other option-based questions can be configured by administrators along with required status, validation, ordering, branching, display and skip rules, response randomization, and reusable answer options. Participants can review their responses before submitting, and skipped items retain a distinct response status.
 
 The platform uses OAuth2-compatible social sign-in, MongoDB-backed accounts and survey configuration, participant roles, administrator authorization, response recovery, privacy-preserving result aggregation, and authorized data exports. Public findings are approved content and are not live views of private submissions.
 
@@ -47,7 +47,18 @@ port=5173
 ```
 
 Register the callback URL `https://<your-host>/auth/google/callback` or `https://<your-host>/auth/linkedin/callback` with each enabled provider. For Auth0, register `${base_url}/auth/auth0/callback` as an allowed callback and `base_url/` as an allowed logout URL. Auth0 uses a server-side Authorization Code Flow with PKCE; the server exchanges the code using `client_id` and `secret`, then verifies the access token through Auth0's userinfo endpoint before creating the existing MongoDB session. The Auth0 variable names may also be provided in uppercase (for example `ISSUER_BASE_URL`), which matters on case-sensitive Linux hosts. The client secret is only read by server code and is never sent to the browser. In production, set `base_url` to the canonical HTTPS origin. Providers without their required configuration are not offered on the sign-in page.
-Set `DEMO_AUTH=true` only for local testing. When enabled, the server idempotently creates the `demo-staff` administrator and `demo-participant` accounts during startup, and the login page shows their demo sign-in buttons. It remains disabled by default.
+Set `DEMO_AUTH=true` only for local testing. Demo authentication is available only in the development server, from a loopback client using a localhost URL; it is disabled in production builds even if enabled in the environment. When enabled, the server idempotently creates the `demo-staff` administrator and `demo-participant` accounts, and the login page shows their demo sign-in buttons for local requests.
+
+## Error Monitoring
+
+Sentry error monitoring and server tracing are optional and disabled when `PUBLIC_SENTRY_DSN` is empty. The DSN is intentionally public configuration, not a secret:
+
+```sh
+export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+pnpm dev
+```
+
+The same variable can be exported before starting the Compose stack. This integration intentionally does not upload source maps; keep Sentry credentials and all other secret values out of `compose.yml`, images, logs, and committed files.
 
 ## Error Monitoring
 
@@ -109,6 +120,7 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 - `/profile/results/<id>` — A participant's own completed survey responses
 - `/survey` — Authenticated participant entry point; closed until a survey is published and open
 - `/survey?preview=1` — Administrator-only draft preview
+- `/survey?invite=<temporary-token>` — Expiring preview invitation link for a draft reviewer; answers are temporary and never submitted
 - `/admin` — Administrator-only portal
 
 ## Development

@@ -19,4 +19,22 @@ describe('homepage server load', () => {
 			surveyStatus: 'unavailable'
 		});
 	});
+
+	it('checks availability for the same configured survey participants can access', async () => {
+		const findOne = vi.fn().mockResolvedValue(null);
+		vi.mocked(getDatabase).mockResolvedValue({
+			collection: () => ({ findOne })
+		} as never);
+
+		await expect(load({} as Parameters<typeof load>[0])).resolves.toEqual({ surveyStatus: 'closed' });
+
+		expect(findOne).toHaveBeenNthCalledWith(1, {
+			id: 'main-survey',
+			status: { $in: ['published', 'active'] }
+		}, { sort: { updatedAt: -1 } });
+		expect(findOne).toHaveBeenNthCalledWith(2, {
+			id: 'main-survey',
+			status: { $in: ['draft', 'forthcoming'] }
+		}, { sort: { updatedAt: -1 } });
+	});
 });

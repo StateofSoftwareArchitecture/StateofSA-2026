@@ -3,14 +3,16 @@ import type { Db } from 'mongodb';
 import {
 	CategoryDuplicateError,
 	CategoryInUseError,
+	categoryInPublishedSurveyMessage,
 	CategoryNotFoundError,
 	CategoryProtectedError,
 	CategoryValidationError,
 	isProtectedCategory,
 	normalizeCategoryKey,
 	normalizeCategoryName,
+	retiredCategoryKey,
+	retiredCategoryName,
 	uncategorizedCategoryName,
-	uncategorizedCategoryKey,
 	type Category
 } from '../admin/category-model';
 
@@ -20,12 +22,14 @@ export interface CategoryCreateInput {
 	name: unknown;
 	surveyId?: string;
 	displayPosition?: number;
+	skippable?: unknown;
 }
 
 export interface CategoryUpdateInput {
 	name?: unknown;
 	surveyId?: string;
 	displayPosition?: number;
+	skippable?: unknown;
 }
 
 type Document = Record<string, unknown>;
@@ -71,6 +75,7 @@ function categoryFromDocument(document: Document): Category {
 		name,
 		displayPosition: Number.isInteger(document.displayPosition) ? Number(document.displayPosition) : 0,
 		system: document.system === true,
+		skippable: document.skippable === true,
 		normalizedName: typeof document.normalizedName === 'string'
 			? document.normalizedName
 			: normalizeCategoryKey(name)
@@ -116,6 +121,21 @@ async function migrateQuestionCollection(
 	}
 }
 
+async function updateQuestionSkippability(
+	questions: Collection | undefined,
+	surveyId: string,
+	category: Category,
+	managedCategoryIds: ReadonlySet<string>,
+	skippable: boolean
+): Promise<void> {
+	if (!questions) return;
+	for (const question of await toArray(questions, { surveyId })) {
+		if (!questionReferencesCategory(question, category, managedCategoryIds)) continue;
+		const filter = questionDocumentFilter(question, surveyId);
+		if (filter) await questions.updateOne(filter, { $set: { skippable } });
+	}
+}
+
 function surveyDocumentFilter(survey: Document, surveyId: string): Document {
 	if (survey.id !== undefined) return { id: survey.id };
 	if (survey.surveyId !== undefined) return { surveyId: survey.surveyId };
@@ -155,14 +175,16 @@ async function surveyContainsCategory(
 	});
 }
 
-async function categoryHasReferences(database: CategoryDatabase, category: Category): Promise<boolean> {
+// Live questions and the published snapshot are reported separately because the administrator fixes them differently.
+async function categoryReferenceSource(database: CategoryDatabase, category: Category): Promise<'questions' | 'published' | null> {
 	const managedCategoryIds = new Set(
 		(await toArray(collection(database, 'categories'), { surveyId: category.surveyId }))
 			.map((document) => String(document.id))
 	);
-	return await categoryIsReferenced(optionalCollection(database, 'questions'), category, managedCategoryIds)
-		|| await categoryIsReferenced(optionalCollection(database, 'publishedQuestions'), category, managedCategoryIds)
-		|| await surveyContainsCategory(database, category, managedCategoryIds);
+	if (await categoryIsReferenced(optionalCollection(database, 'questions'), category, managedCategoryIds)) return 'questions';
+	if (await categoryIsReferenced(optionalCollection(database, 'publishedQuestions'), category, managedCategoryIds)
+		|| await surveyContainsCategory(database, category, managedCategoryIds)) return 'published';
+	return null;
 }
 
 async function categoryReferenceIds(
@@ -325,6 +347,7 @@ export async function findDeletingCategoryId(
 async function highestPosition(database: CategoryDatabase, surveyId: string): Promise<number> {
 	const categories = await toArray(collection(database, 'categories'), { surveyId });
 	return categories.reduce((highest, category) => {
+		if (normalizeCategoryKey(normalizeCategoryName(category.name)) === retiredCategoryKey) return highest;
 		const position = Number(category.displayPosition);
 		return Number.isInteger(position) ? Math.max(highest, position) : highest;
 	}, -1);
@@ -365,41 +388,126 @@ async function upsertCategory(
 	return categoryFromDocument(existing);
 }
 
+async function ensureSystemCategory(
+	database: CategoryDatabase,
+	surveyId: string,
+	name: string,
+	displayPosition: number
+): Promise<Category> {
+	const category = await upsertCategory(database, surveyId, name, true, displayPosition);
+	const categories = collection(database, 'categories');
+	const existing = await categories.findOne({ surveyId, id: category.id });
+	if (!existing) throw new Error(`System category ${category.name} could not be loaded`);
+	const changes = {
+		...(category.system ? {} : { system: true }),
+		...(category.displayPosition === displayPosition ? {} : { displayPosition }),
+		...(existing.skippable === false ? {} : { skippable: false })
+	};
+	if (Object.keys(changes).length) {
+		await categories.updateOne(
+			{ surveyId, id: category.id },
+			{ $set: { ...changes, updatedAt: new Date() } }
+		);
+	}
+	const updated = await categories.findOne({ surveyId, id: category.id });
+	if (!updated) throw new Error(`System category ${category.name} could not be loaded`);
+	return categoryFromDocument(updated);
+}
+
 async function migrateCategories(database: CategoryDatabase, surveyId: string): Promise<void> {
 	await ensureCategoryIndexes(database);
 	const categories = collection(database, 'categories');
 	const questions = collection(database, 'questions');
-	const known = new Map<string, Category>();
-	const uncategorized = await upsertCategory(database, surveyId, uncategorizedCategoryName, true, 0);
-	known.set(uncategorized.normalizedName, uncategorized);
+	const uncategorized = await ensureSystemCategory(database, surveyId, uncategorizedCategoryName, 0);
+	const beforeRetired = await toArray(categories, { surveyId });
+	const retiredPosition = beforeRetired
+		.filter((document) => normalizeCategoryKey(normalizeCategoryName(document.name)) !== 'retired')
+		.reduce((highest, document) => {
+			const position = Number(document.displayPosition);
+			return Number.isInteger(position) ? Math.max(highest, position) : highest;
+		}, -1) + 1;
+	const retired = await ensureSystemCategory(database, surveyId, retiredCategoryName, retiredPosition);
+	const managedCategories = (await toArray(categories, { surveyId })).map(categoryFromDocument);
+	const categoriesById = new Map(managedCategories.map((category) => [category.id, category]));
+	const known = new Map(managedCategories.map((category) => [category.normalizedName, category]));
 
-	const legacyQuestions = await toArray(questions, { surveyId });
-	let nextPosition = Math.max(0, await highestPosition(database, surveyId));
-	for (const question of legacyQuestions) {
-		const key = typeof question.categoryId === 'string' && question.categoryId.trim()
-			? undefined
-			: normalizeCategoryKey(normalizeCategoryName(question.category));
-		if (!key) continue;
+	// Retired questions are moved to the reserved bucket while retaining their previous category for restoration.
+	for (const question of await toArray(questions, { surveyId })) {
+		const filter = questionDocumentFilter(question, surveyId);
+		if (!filter) continue;
+		const currentCategoryId = typeof question.categoryId === 'string' ? question.categoryId.trim() : '';
+		const currentCategory = categoriesById.get(currentCategoryId);
+		const key = normalizeCategoryKey(normalizeCategoryName(question.category));
+		const categoryFromName = known.get(key);
 
+		if (question.status === 'retired') {
+			const savedCategoryId = typeof question.retiredFromCategoryId === 'string' && question.retiredFromCategoryId.trim()
+				? question.retiredFromCategoryId.trim()
+				: '';
+			const savedCategoryName = typeof question.retiredFromCategory === 'string' && question.retiredFromCategory.trim()
+				? question.retiredFromCategory.trim()
+				: '';
+			const previousCategory = (savedCategoryId ? categoriesById.get(savedCategoryId) : undefined)
+				?? (savedCategoryName ? known.get(normalizeCategoryKey(savedCategoryName)) : undefined)
+				?? (currentCategoryId !== retired.id ? currentCategory : undefined)
+				?? (currentCategoryId !== retired.id ? categoryFromName : undefined)
+				?? uncategorized;
+			const retiredFromCategoryId = savedCategoryId || (
+				currentCategoryId && currentCategoryId !== retired.id
+					? currentCategoryId
+					: previousCategory.id
+			);
+			const retiredFromCategory = savedCategoryName || (
+				currentCategoryId !== retired.id && !currentCategory
+					? normalizeCategoryName(question.category)
+					: previousCategory.name
+			);
+			if (
+				currentCategoryId !== retired.id
+				|| question.category !== retired.name
+				|| question.skippable !== false
+				|| question.retiredFromCategoryId !== retiredFromCategoryId
+				|| question.retiredFromCategory !== retiredFromCategory
+			) {
+				await questions.updateOne(filter, {
+					$set: {
+						categoryId: retired.id,
+						category: retired.name,
+						skippable: false,
+						retiredFromCategoryId,
+						retiredFromCategory
+					}
+				});
+			}
+			continue;
+		}
+
+		if (currentCategoryId === retired.id || key === retired.normalizedName) {
+			const savedCategoryId = typeof question.retiredFromCategoryId === 'string' ? question.retiredFromCategoryId.trim() : '';
+			const savedCategoryName = typeof question.retiredFromCategory === 'string' ? question.retiredFromCategory.trim() : '';
+			const restoredCategory = (savedCategoryId ? categoriesById.get(savedCategoryId) : undefined)
+				?? (savedCategoryName ? known.get(normalizeCategoryKey(savedCategoryName)) : undefined)
+				?? uncategorized;
+			await questions.updateOne(filter, {
+				$set: {
+					categoryId: restoredCategory.id,
+					category: restoredCategory.name,
+					skippable: restoredCategory.skippable
+				},
+				$unset: { retiredFromCategoryId: '', retiredFromCategory: '' }
+			});
+			continue;
+		}
+
+		if (currentCategoryId) continue;
+
+		// The categories collection is authoritative — legacy names never create categories.
 		let category = known.get(key);
 		if (!category) {
 			const existing = await categories.findOne({ surveyId, normalizedName: key });
-			if (existing) {
-				category = categoryFromDocument(existing);
-			} else {
-				nextPosition = Math.max(nextPosition + 1, 1);
-				category = await upsertCategory(database, surveyId, normalizeCategoryName(question.category), false, nextPosition);
-			}
+			category = existing ? categoryFromDocument(existing) : uncategorized;
 			known.set(key, category);
 		}
-
-		if (typeof question.categoryId === 'string' && question.categoryId.trim()) continue;
-		const filter = typeof question.id === 'string'
-			? { surveyId, id: question.id }
-			: question._id !== undefined
-				? { _id: question._id }
-				: undefined;
-		if (!filter) continue;
 		await questions.updateOne(filter, { $set: { categoryId: category.id } });
 	}
 }
@@ -444,6 +552,9 @@ export async function createCategory(database: CategoryDatabase, input: Category
 	if (input.displayPosition !== undefined && (!Number.isInteger(input.displayPosition) || input.displayPosition < 0)) {
 		throw new CategoryValidationError('Category display position must be a non-negative integer');
 	}
+	if (input.skippable !== undefined && typeof input.skippable !== 'boolean') {
+		throw new CategoryValidationError('Category skippable flag must be boolean');
+	}
 	await ensureCategories(database, surveyId);
 	const categories = collection(database, 'categories');
 	if (await categories.findOne({ surveyId, normalizedName })) throw new CategoryDuplicateError();
@@ -456,6 +567,7 @@ export async function createCategory(database: CategoryDatabase, input: Category
 		normalizedName,
 		displayPosition,
 		system: false,
+		skippable: input.skippable === true,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -465,23 +577,45 @@ export async function createCategory(database: CategoryDatabase, input: Category
 		if (duplicateKey(cause)) throw new CategoryDuplicateError();
 		throw cause;
 	}
+	const retired = await categories.findOne({ surveyId, normalizedName: retiredCategoryKey });
+	if (retired) {
+		const retiredPosition = (await highestPosition(database, surveyId)) + 1;
+		if (Number(retired.displayPosition) !== retiredPosition) {
+			await categories.updateOne(
+				{ surveyId, id: retired.id },
+				{ $set: { displayPosition: retiredPosition, updatedAt: new Date() } }
+			);
+		}
+	}
 	return categoryFromDocument(document);
 }
 
 export async function updateCategory(database: CategoryDatabase, id: string, input: CategoryUpdateInput): Promise<Category> {
 	const categories = collection(database, 'categories');
 	const filter = input.surveyId ? { id, surveyId: surveyIdFor(input.surveyId) } : { id };
-	const existingDocument = await categories.findOne(filter);
+	let existingDocument = await categories.findOne(filter);
+	if (!existingDocument) throw new CategoryNotFoundError();
+	await ensureCategories(database, String(existingDocument.surveyId ?? defaultCategorySurveyId));
+	existingDocument = await categories.findOne(filter);
 	if (!existingDocument) throw new CategoryNotFoundError();
 	const existing = categoryFromDocument(existingDocument);
 	if (input.name !== undefined && (typeof input.name !== 'string' || !input.name.trim())) throw new CategoryValidationError();
 	if (input.displayPosition !== undefined && (!Number.isInteger(input.displayPosition) || input.displayPosition < 0)) {
 		throw new CategoryValidationError('Category display position must be a non-negative integer');
 	}
-	if (input.name !== undefined && isProtectedCategory(existing)) throw new CategoryProtectedError();
+	if (input.skippable !== undefined && typeof input.skippable !== 'boolean') {
+		throw new CategoryValidationError('Category skippable flag must be boolean');
+	}
+	if (
+		isProtectedCategory(existing)
+		&& (input.name !== undefined || input.displayPosition !== undefined || input.skippable !== undefined)
+	) {
+		throw new CategoryProtectedError();
+	}
 
 	const renamedName = input.name !== undefined ? input.name.trim() : undefined;
 	const isRename = renamedName !== undefined && renamedName !== existing.name;
+	const skippabilityChanged = input.skippable !== undefined && input.skippable !== existing.skippable;
 	if (renamedName !== undefined) {
 		const duplicate = await categories.findOne({ surveyId: existing.surveyId, normalizedName: normalizeCategoryKey(renamedName) });
 		if (duplicate && String(duplicate.id) !== existing.id) throw new CategoryDuplicateError();
@@ -493,7 +627,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			name: renamedName,
 			normalizedName: normalizeCategoryKey(renamedName)
 		} : {}),
-		...(input.displayPosition !== undefined ? { displayPosition: input.displayPosition } : {})
+		...(input.displayPosition !== undefined ? { displayPosition: input.displayPosition } : {}),
+		...(input.skippable !== undefined ? { skippable: input.skippable } : {})
 	};
 	const scopedFilter = { id: existing.id, surveyId: existing.surveyId };
 	let categoryWriters: string[] = [];
@@ -515,13 +650,19 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			if (duplicateKey(cause)) throw new CategoryDuplicateError();
 			throw cause;
 		}
-		if (isRename) {
+		if (isRename || skippabilityChanged) {
 			const managedCategoryIds = new Set(
 				(await toArray(categories, { surveyId: existing.surveyId }))
 					.map((document) => String(document.id))
 			);
-			await migrateQuestionCollection(collection(database, 'questions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
-			await migrateQuestionCollection(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+			if (isRename) {
+				await migrateQuestionCollection(collection(database, 'questions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+				await migrateQuestionCollection(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, renamedName!, managedCategoryIds);
+			}
+			if (skippabilityChanged) {
+				await updateQuestionSkippability(collection(database, 'questions'), existing.surveyId, existing, managedCategoryIds, input.skippable as boolean);
+				await updateQuestionSkippability(optionalCollection(database, 'publishedQuestions'), existing.surveyId, existing, managedCategoryIds, input.skippable as boolean);
+			}
 
 			const surveys = optionalCollection(database, 'surveys');
 			if (surveys) {
@@ -535,7 +676,11 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 						const question = value as Document;
 						if (!questionReferencesCategory(question, existing, managedCategoryIds)) return value;
 						changed = true;
-						return { ...question, categoryId: existing.id, category: renamedName };
+						return {
+							...question,
+							...(isRename ? { categoryId: existing.id, category: renamedName } : {}),
+							...(skippabilityChanged ? { skippable: input.skippable } : {})
+						};
 					});
 					if (!changed) continue;
 					await surveys.updateOne(
@@ -551,7 +696,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			...update,
 			normalizedName: String(update.normalizedName ?? existing.normalizedName),
 			name: String(update.name ?? existing.name),
-			displayPosition: Number(update.displayPosition ?? existing.displayPosition)
+			displayPosition: Number(update.displayPosition ?? existing.displayPosition),
+			skippable: Boolean(update.skippable ?? existing.skippable)
 		};
 	} finally {
 		if (categoryWriters.length) await releaseCategoryWriters(database, categoryWriters, existing.surveyId);
@@ -561,7 +707,10 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 export async function deleteCategory(database: CategoryDatabase, id: string, surveyId?: string): Promise<boolean> {
 	const categories = collection(database, 'categories');
 	const filter = surveyId ? { id, surveyId: surveyIdFor(surveyId) } : { id };
-	const document = await categories.findOne(filter);
+	let document = await categories.findOne(filter);
+	if (!document) throw new CategoryNotFoundError();
+	await ensureCategories(database, String(document.surveyId ?? defaultCategorySurveyId));
+	document = await categories.findOne(filter);
 	if (!document) throw new CategoryNotFoundError();
 	const category = categoryFromDocument(document);
 	if (isProtectedCategory(category)) throw new CategoryProtectedError();
@@ -582,7 +731,8 @@ export async function deleteCategory(database: CategoryDatabase, id: string, sur
 
 	let deletionAttempted = false;
 	try {
-		if (await categoryHasReferences(database, category)) throw new CategoryInUseError();
+		const source = await categoryReferenceSource(database, category);
+		if (source) throw new CategoryInUseError(source === 'published' ? categoryInPublishedSurveyMessage : undefined);
 		deletionAttempted = true;
 		const result = await categories.deleteOne({ ...filter, deletingAt: { $exists: true } });
 		if (result.deletedCount !== 1) throw new CategoryNotFoundError();
@@ -600,4 +750,4 @@ export async function deleteCategory(database: CategoryDatabase, id: string, sur
 }
 
 export type { Category } from '../admin/category-model';
-export { uncategorizedCategoryKey };
+export { uncategorizedCategoryKey } from '../admin/category-model';

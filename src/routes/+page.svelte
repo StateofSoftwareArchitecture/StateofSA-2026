@@ -5,6 +5,8 @@
 
 <script lang="ts">
 	import type { PageData } from './$types';
+	import iconTile from '#lib/assets/icon logo transparency-02.png';
+	import icePanelSponsor from '#lib/assets/icepanel_logo.png';
 
 	let { data }: { data: PageData } = $props();
 
@@ -16,7 +18,7 @@
 	};
 </script>
 
-<section class="hero">
+<section class="hero" style:--icon-tile="url({iconTile})">
 	<div class="hero-grid" aria-hidden="true"></div>
 	<div class="hero-content">
 		<p class="eyebrow"><span></span> 2026 Global Survey</p>
@@ -36,10 +38,9 @@
 <section class="sponsors" aria-labelledby="sponsors-heading">
 	<p id="sponsors-heading">Supported by</p>
 	<div class="sponsor-list">
-		<div class="sponsor-name"><b>AXIOM</b><span>ARCHITECTURE</span></div>
-		<div class="sponsor-mark" aria-label="Northstar Systems"><b>NS</b><span>NORTHSTAR</span></div>
-		<div class="sponsor-name"><b>FIELD<span>/</span>WORK</b><span>ENGINEERING GROUP</span></div>
-		<div class="sponsor-mark wide-mark" aria-label="Continuum Research"><b>◫</b><span>CONTINUUM</span></div>
+		<a class="sponsor-name sponsor-white-bg" href="https://icepanel.io" target="_blank" rel="noopener noreferrer">
+			<img src={icePanelSponsor} alt="Icepanel sponsorship" />
+		</a>
 	</div>
 </section>
 
@@ -55,37 +56,9 @@
 	</div>
 </section>
 
-<section class="findings-section" aria-labelledby="findings-heading">
-	<div class="findings-heading">
-		<p class="eyebrow">Latest findings</p>
-		<h2 id="findings-heading">Signals from the field</h2>
-	</div>
-	<div class="findings-grid">
-		<article>
-			<p class="metric">68<span>%</span></p>
-			<h3>Connect architecture to business outcomes</h3>
-			<p>Participants reporting regular alignment between technical decisions and organizational goals.</p>
-			<div class="bar"><i style="width:68%"></i></div>
-		</article>
-		<article>
-			<p class="metric">41<span>%</span></p>
-			<h3>Use formal decision records</h3>
-			<p>Teams that document consequential architecture decisions as reusable records.</p>
-			<div class="bar"><i style="width:41%"></i></div>
-		</article>
-		<article>
-			<p class="metric">3.2<span>×</span></p>
-			<h3>Higher confidence with shared context</h3>
-			<p>Relative confidence reported when decision context is accessible across disciplines.</p>
-			<div class="bar"><i style="width:76%"></i></div>
-		</article>
-	</div>
-	<p class="findings-note">Illustrative preview — publication requires approved aggregated findings and collection context.</p>
-</section>
-
 <section class="cta-section">
 	<div>
-		<p class="eyebrow">Add your perspective</p>
+		<p class="eyebrow">Add your experience</p>
 		<h2>Help define what<br />comes next.</h2>
 	</div>
 	<div class="cta-copy">

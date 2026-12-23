@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
-	import favicon from '#lib/assets/favicon.svg';
+	import favicon from '#lib/assets/favicon.ico';
+	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import AnalyticsConsent from '#lib/components/AnalyticsConsent.svelte';
 	import LoginButton from '#lib/components/LoginButton.svelte';
 	import LogoutButton from '#lib/components/LogoutButton.svelte';
@@ -31,14 +32,17 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<link rel="apple-touch-icon" sizes="180x180" href="#lib/assets/apple-touch-icon.png">
+	<link rel="icon" type="image/png" sizes="32x32" href="#lib/assets/favicon-32x32.png">
+	<link rel="icon" type="image/png" sizes="16x16" href="#lib/assets/favicon-16x16.png">
+	<link rel="manifest" href="#lib/assets/site.webmanifest">
 </svelte:head>
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
 <header class="site-header">
 	<a class="brand" href="/" aria-label="State of Software Architecture home">
-		<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-		<span>STATE OF<br /><strong>SOFTWARE ARCHITECTURE</strong></span>
+		<img class="brand-logo" src={mainLogo} alt="State of Software Architecture" />
 	</a>
 
 	<button class="menu-button" type="button" aria-expanded={menuOpen} aria-controls="main-navigation" onclick={toggleMenu}>
@@ -74,8 +78,7 @@
 
 <footer class="site-footer">
 	<div class="footer-brand">
-		<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-		<p>State of Software<br />Architecture</p>
+		<img class="brand-logo" src={mainLogo} alt="State of Software Architecture" />
 	</div>
 	<div class="footer-links">
 		<a href="/about">About</a>
@@ -83,7 +86,7 @@
 		<a href="/survey">Survey portal</a>
 		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a><a href="/admin/team">Team management</a>{/if}
 	</div>
-	<p class="copyright">© 2026 State of Software Architecture</p>
+	<p class="copyright">2026 State of Software Architecture</p>
 </footer>
 
 <AnalyticsConsent />

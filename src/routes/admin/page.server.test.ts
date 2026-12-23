@@ -56,6 +56,7 @@ function setupDatabase() {
 		categoryId: 'category-first',
 		type: 'shortText',
 		prompt: { EN: 'Question' },
+		options: [{ id: 'legacy-option', label: { EN: 'Legacy option' } }],
 		status: 'draft',
 		surveyId: 'main-survey'
 	}];
@@ -87,5 +88,6 @@ describe('admin page loader categories', () => {
 			{ id: 'category-second', name: 'Second', displayPosition: 2, questionCount: 0 }
 		]);
 		expect(result.adminState.questions[0]).toMatchObject({ category: 'Legacy First', categoryId: 'category-first' });
+		expect((result.adminState.questions[0].options as Array<{ label: unknown }>)[0]?.label).toBe('Legacy option');
 	});
 });

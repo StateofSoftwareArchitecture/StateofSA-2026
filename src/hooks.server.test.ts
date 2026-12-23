@@ -35,7 +35,9 @@ vi.mock('./lib/server/auth', () => ({
 }));
 
 vi.mock('./lib/server/demo-auth', () => ({
-	initializeDemoAccounts: vi.fn().mockResolvedValue(undefined)
+	initializeDemoAccounts: vi.fn().mockResolvedValue(undefined),
+	isDemoAccount: (id: string) => id === 'demo-staff' || id === 'demo-participant',
+	isLocalDemoRequest: () => false
 }));
 
 const { getAuthenticatedUser } = await import('./lib/server/auth');
@@ -48,8 +50,8 @@ const authenticatedUser = (roles: string[]) => ({
 	roles
 });
 
-function event(routeId: string, requestUrl = `http://localhost${routeId}`) {
-	const request = new Request(requestUrl);
+function event(routeId: string, requestUrl = `http://localhost${routeId}`, method = 'GET') {
+	const request = new Request(requestUrl, { method });
 	return {
 		cookies: {},
 		locals: {},
@@ -87,6 +89,44 @@ describe('server hook composition', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it('keeps ordinary unauthenticated survey requests protected', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('should not resolve'));
+
+		await expect(handle({ event: event('/survey'), resolve } as never)).rejects.toMatchObject({
+			status: 303,
+			location: '/login?redirectTo=%2Fsurvey'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('allows unauthenticated GET invite previews through to the loader', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('invite preview'));
+
+		const response = await handle({
+			event: event('/survey', 'http://localhost/survey?invite=opaque-token'),
+			resolve
+		} as never);
+
+		expect(await response.text()).toBe('invite preview');
+		expect(resolve).toHaveBeenCalledOnce();
+	});
+
+	it('keeps invite-bearing survey POST requests protected', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('should not resolve'));
+
+		await expect(handle({
+			event: event('/survey', 'http://localhost/survey?invite=opaque-token', 'POST'),
+			resolve
+		} as never)).rejects.toMatchObject({
+			status: 303,
+			location: '/login?redirectTo=%2Fsurvey%3Finvite%3Dopaque-token'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
 	it('returns the existing forbidden error for non-admin users on admin routes', async () => {
 		vi.mocked(getAuthenticatedUser).mockResolvedValue(authenticatedUser(['participant']));
 		const resolve = vi.fn(async () => new Response('should not resolve'));
@@ -108,5 +148,12 @@ describe('server hook composition', () => {
 		expect(response).toBeInstanceOf(Response);
 		expect(await response.text()).toBe('authorized');
 		expect(resolve).toHaveBeenCalledWith(requestEvent);
+	});
+
+	it('does not authorize an existing demo session outside local demo mode', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue({ ...authenticatedUser(['admin']), id: 'demo-staff' });
+
+		await expect(handle({ event: event('/admin'), resolve: vi.fn() } as never))
+			.rejects.toMatchObject({ status: 303 });
 	});
 });

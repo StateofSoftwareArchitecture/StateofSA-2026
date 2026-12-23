@@ -1,4 +1,10 @@
-import { normalizeShowWhen, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../survey/model';
+import { familiarityChoices, normalizeShowWhen, type ShowWhenCondition, type ShowWhenOperator, type SurveyOption, type SurveyQuestion } from '../survey/model';
+import {
+	isProtectedCategory,
+	isRetiredCategory,
+	isUncategorizedCategory,
+	normalizeCategoryKey
+} from './category-model';
 
 export interface QuestionChangeResult {
 	questions: SurveyQuestion[];
@@ -38,16 +44,62 @@ export interface AdminCategory {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable?: boolean;
 	questionCount?: number;
+}
+
+export function moveQuestionToRetiredCategory<T extends SurveyQuestion>(
+	question: T,
+	categories: readonly AdminCategory[]
+): T {
+	const retired = categories.find(isRetiredCategory);
+	if (!retired) return question;
+	const source = categories.find((category) =>
+		category.id === question.categoryId && !isRetiredCategory(category)
+	) ?? categories.find((category) =>
+		normalizeCategoryKey(category.name) === normalizeCategoryKey(question.category) && !isRetiredCategory(category)
+	) ?? categories.find(isUncategorizedCategory);
+	if (!source) return question;
+	return {
+		...question,
+		categoryId: retired.id,
+		category: retired.name,
+		skippable: false,
+		retiredFromCategoryId: question.retiredFromCategoryId ?? source.id,
+		retiredFromCategory: question.retiredFromCategory ?? source.name
+	};
+}
+
+export function restoreQuestionCategory<T extends SurveyQuestion>(
+	question: T,
+	categories: readonly AdminCategory[]
+): T {
+	const previous = categories.find((category) =>
+		category.id === question.retiredFromCategoryId && !isRetiredCategory(category)
+	) ?? categories.find((category) =>
+		question.retiredFromCategory !== undefined
+		&& normalizeCategoryKey(category.name) === normalizeCategoryKey(question.retiredFromCategory)
+		&& !isRetiredCategory(category)
+	) ?? categories.find(isUncategorizedCategory);
+	if (!previous) return question;
+	return {
+		...question,
+		categoryId: previous.id,
+		category: previous.name,
+		skippable: previous.skippable === true,
+		retiredFromCategoryId: undefined,
+		retiredFromCategory: undefined
+	};
 }
 
 export interface QuestionCategorySelection {
 	categoryId?: string;
 	category: string;
+	skippable?: boolean;
 }
 
 export function getQuestionCategorySelection(
-	question: Pick<SurveyQuestion, 'category' | 'categoryId'>,
+	question: Pick<SurveyQuestion, 'category' | 'categoryId' | 'skippable'>,
 	categories: readonly AdminCategory[]
 ): QuestionCategorySelection {
 	const byId = question.categoryId?.trim() ? categories.find((category) => category.id === question.categoryId?.trim()) : undefined;
@@ -56,8 +108,16 @@ export function getQuestionCategorySelection(
 	const fallback = categories.find((category) => normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized') ?? categories[0];
 	const selected = byId ?? byName ?? fallback;
 	return selected
-		? { categoryId: selected.id, category: selected.name }
-		: { categoryId: question.categoryId?.trim() || undefined, category: normalizedLegacyName };
+		? {
+			categoryId: selected.id,
+			category: selected.name,
+			...(selected.skippable === undefined ? {} : { skippable: selected.skippable })
+		}
+		: {
+			categoryId: question.categoryId?.trim() || undefined,
+			category: normalizedLegacyName,
+			...(question.skippable === undefined ? {} : { skippable: question.skippable })
+		};
 }
 
 export function questionCategoryName(
@@ -81,7 +141,16 @@ export function setQuestionCategory<T extends SurveyQuestion>(
 	categories: readonly AdminCategory[]
 ): T {
 	const selected = categories.find((category) => category.id === categoryId);
-	return selected ? { ...question, categoryId: selected.id, category: selected.name } : question;
+	return selected
+		? {
+			...question,
+			categoryId: selected.id,
+			category: selected.name,
+			skippable: selected.skippable === true,
+			retiredFromCategoryId: undefined,
+			retiredFromCategory: undefined
+		}
+		: question;
 }
 
 export function questionReferencesCategory(
@@ -127,8 +196,7 @@ export function renameQuestionCategoryFilter(activeCategory: string, previousNam
 }
 
 export function canDeleteCategory(category: Pick<AdminCategory, 'name' | 'system' | 'questionCount'>): boolean {
-	const isUncategorized = category.system && normalizeQuestionCategory(category.name).toLowerCase() === 'uncategorized';
-	return !isUncategorized && (category.questionCount ?? 0) === 0;
+	return !isProtectedCategory(category) && (category.questionCount ?? 0) === 0;
 }
 
 type AdminQuestion = SurveyQuestion & { status?: 'draft' | 'published' | 'retired' };
@@ -339,15 +407,16 @@ function validateBasicQuestion(question: SurveyQuestion): string[] {
 	if (question.type === 'numeric' && (question.min ?? 0) > (question.max ?? Number.MAX_SAFE_INTEGER)) errors.push('numeric-range');
 	if (question.type === 'multi' && question.max !== undefined && (!Number.isInteger(question.max) || question.max < 1)) errors.push('multi-max');
 	if (question.maxLength !== undefined && question.maxLength < 1) errors.push('max-length');
-	const optionIds = question.options?.map((option) => option.id) ?? [];
+	const options = question.type === 'familiarity' ? [] : question.options ?? [];
+	const optionIds = options.map((option) => option.id);
 	if (new Set(optionIds).size !== optionIds.length) errors.push('duplicate-option-id');
-	if (question.options?.some((option) => !option.label.trim())) errors.push('empty-option');
-	if ((question.options?.filter((option) => option.hasDetail).length ?? 0) > 1) errors.push('multiple-detail-options');
+	if (options.some((option) => !option.label.trim())) errors.push('empty-option');
+	if (options.filter((option) => option.hasDetail).length > 1) errors.push('multiple-detail-options');
 	return errors;
 }
 
 function requiresOptions(question: SurveyQuestion): boolean {
-	return ['single', 'multi', 'familiarity', 'dropdown'].includes(question.type);
+	return ['single', 'multi', 'dropdown'].includes(question.type);
 }
 
 function validatePipedPrompt(question: SurveyQuestion, questions: SurveyQuestion[]): string[] {
@@ -387,7 +456,59 @@ function validateConditionShape(condition: ShowWhenCondition): string[] {
 
 export function getDisplayRuleRoots<T extends SurveyQuestion & { status?: string }>(questions: T[], draftId: string | undefined): T[] {
 	const draftIndex = questions.findIndex((question) => question.id === draftId);
-	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) => question.status !== 'retired' && question.options?.length);
+	return (draftIndex < 0 ? [] : questions.slice(0, draftIndex)).filter((question) =>
+		question.status !== 'retired' && (question.type === 'familiarity' || question.options?.length)
+	);
+}
+
+export interface QuestionCsvRow {
+	id: string;
+	category: string;
+	type: string;
+	prompt: string;
+	required: string;
+	options: string;
+	max: string;
+}
+
+export const questionCsvColumns: (keyof QuestionCsvRow)[] = ['id', 'category', 'type', 'prompt', 'required', 'options', 'max'];
+
+export function questionsToExportRows(
+	questions: readonly SurveyQuestion[],
+	categories: readonly AdminCategory[]
+): QuestionCsvRow[] {
+	return questions.map((question) => ({
+		id: question.id,
+		category: questionCategoryName(question, categories),
+		type: question.type,
+		prompt: question.prompt,
+		required: question.required ? 'true' : 'false',
+		options: question.type === 'familiarity' ? '' : (question.options ?? []).map((option) => option.label).join('|'),
+		max: question.type === 'multi' && question.max ? String(question.max) : ''
+	}));
+}
+
+// Assigns a page number to each question based on its category's display position.
+// Questions in the same category share the same page, so the survey UI groups them into one section.
+export function assignPagesByCategory<T extends SurveyQuestion>(
+	questions: readonly T[],
+	categories: readonly AdminCategory[]
+): T[] {
+	const orderedCategoryIds = [...categories]
+		.sort((a, b) => a.displayPosition - b.displayPosition || a.name.localeCompare(b.name))
+		.map((category) => category.id);
+	const categoryPageIndex = new Map(orderedCategoryIds.map((id, index) => [id, index]));
+	let nextPage = orderedCategoryIds.length;
+	return questions.map((question) => {
+		const resolved = getQuestionCategorySelection(question, categories);
+		const categoryId = resolved.categoryId;
+		let page = categoryId ? categoryPageIndex.get(categoryId) : undefined;
+		if (page === undefined) {
+			page = nextPage++;
+			if (categoryId) categoryPageIndex.set(categoryId, page);
+		}
+		return { ...question, page };
+	});
 }
 
 export function resolveQuestionCategoryId(category: string | undefined, categories: readonly AdminCategory[]): string {
@@ -490,7 +611,12 @@ function validateBranchCondition(
 
 	const errors: string[] = [];
 	if ((indexById.get(controlling.id) ?? Number.MAX_SAFE_INTEGER) >= questionIndex) errors.push('branch-forward-reference');
-	if (isOptionOperator(condition.operator) && !controlling.options?.some((option) => option.id === condition.optionId)) errors.push('branch-option');
+	if (isOptionOperator(condition.operator)) {
+		const optionExists = controlling.type === 'familiarity'
+			? familiarityChoices.some((option) => option.id === condition.optionId)
+			: controlling.options?.some((option) => option.id === condition.optionId);
+		if (!optionExists) errors.push('branch-option');
+	}
 	if (isCountOperator(condition.operator) && controlling.type !== 'multi') errors.push('branch-count');
 	return errors;
 }

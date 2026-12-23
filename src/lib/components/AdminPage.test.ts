@@ -8,6 +8,7 @@ type Category = {
 	name: string;
 	displayPosition: number;
 	system: boolean;
+	skippable?: boolean;
 	questionCount?: number;
 };
 
@@ -15,11 +16,14 @@ type Question = {
 	id: string;
 	category: string;
 	categoryId?: string;
-	type: 'shortText';
+	type: 'shortText' | 'single' | 'familiarity';
 	prompt: string;
 	required: boolean;
 	page: number;
-	status: 'draft';
+	status: 'draft' | 'published' | 'retired';
+	options?: { id: string; label: string }[];
+	retiredFromCategoryId?: string;
+	retiredFromCategory?: string;
 };
 type AdminUser = { id: string; name: string; email: string; role: 'participant' | 'admin'; active: boolean };
 type PageDataFixture = {
@@ -30,6 +34,7 @@ type PageDataFixture = {
 		answers: never[];
 		locked: boolean;
 		surveyPublished: boolean;
+		surveyClosed: boolean;
 		expectedLaunchDate: string;
 		publishedQuestions: Question[];
 	};
@@ -38,9 +43,10 @@ type FetchCall = [RequestInfo | URL, RequestInit?];
 type FetchMock = { mock: { calls: FetchCall[] } };
 
 const uncategorized: Category = { id: 'uncategorized', name: 'Uncategorized', displayPosition: 0, system: true };
+const retired: Category = { id: 'retired', name: 'Retired', displayPosition: 3, system: true };
 
-function category(id: string, name: string, displayPosition: number): Category {
-	return { id, name, displayPosition, system: false };
+function category(id: string, name: string, displayPosition: number, skippable = false): Category {
+	return { id, name, displayPosition, system: false, skippable };
 }
 
 function question(id: string, categoryName: string, categoryId: string): Question {
@@ -65,10 +71,17 @@ function pageData(input: { categories?: Category[]; questions?: Question[]; publ
 			answers: [],
 			locked: false,
 			surveyPublished: false,
+			surveyClosed: false,
 			expectedLaunchDate: '',
 			publishedQuestions: input.publishedQuestions ?? []
 		}
 	};
+}
+
+function publishedSurvey(live: Question[], published: Question[]): PageDataFixture {
+	const data = pageData({ categories: [uncategorized, category('practice', 'Practice', 1)], questions: live, publishedQuestions: published });
+	data.adminState.surveyPublished = true;
+	return data;
 }
 
 function response(body?: unknown, status = 200): Response {
@@ -89,8 +102,107 @@ function callsFor(fetchMock: FetchMock, method: string) {
 	});
 }
 
+it('generates normalized preview invites after saving the current draft and renders delivery results', async () => {
+	const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+		if (String(input) === '/api/admin/state') return Promise.resolve(response());
+		return Promise.resolve(response({
+			invites: [
+				{
+					email: 'alice@example.com',
+					url: 'https://example.test/survey?invite=alice-token',
+					expiresAt: '2026-12-22T12:00:00.000Z',
+					delivery: 'sent'
+				},
+				{
+					email: 'bob@example.com',
+					url: 'https://example.test/survey?invite=bob-token',
+					expiresAt: '2026-12-22T12:00:00.000Z',
+					delivery: 'unavailable'
+				}
+			]
+		}));
+	});
+	vi.stubGlobal('fetch', fetchMock);
+	const writeText = vi.fn(async () => undefined);
+	Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+	renderAdmin(pageData({ questions: [question('q1', 'Uncategorized', 'uncategorized')] }));
+
+	await fireEvent.input(screen.getByLabelText('Invite email addresses'), { target: { value: ' Alice@Example.com\nbob@example.com, alice@example.com ' } });
+	await fireEvent.change(screen.getByLabelText('Invite expiry'), { target: { value: '1d' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Generate & send preview invites' }));
+
+	await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+	const calls = fetchMock.mock.calls;
+	expect(calls.findIndex(([input]) => String(input) === '/api/admin/state')).toBeLessThan(calls.findIndex(([input]) => String(input) === '/api/admin/survey/invites'));
+	expect(JSON.parse(String(callsFor(fetchMock, 'POST')[0]![1]?.body))).toEqual({
+		emails: ['alice@example.com', 'bob@example.com'],
+		expiry: '1d'
+	});
+	expect(screen.getByText('alice@example.com')).toBeTruthy();
+	expect(screen.getByText('https://example.test/survey?invite=alice-token')).toBeTruthy();
+	expect(screen.getByText('sent')).toBeTruthy();
+	expect(screen.getByText('unavailable')).toBeTruthy();
+
+	await fireEvent.click(screen.getAllByRole('button', { name: 'Copy invite link' })[0]!);
+	expect(writeText).toHaveBeenCalledWith('https://example.test/survey?invite=alice-token');
+});
+
+it('renders invite validation feedback without sending a request', async () => {
+	const fetchMock = vi.fn(() => Promise.resolve(response()));
+	vi.stubGlobal('fetch', fetchMock);
+	renderAdmin(pageData());
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Generate & send preview invites' }));
+
+	expect(screen.getByText('Enter at least one email address.')).toBeTruthy();
+	expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('closes and reopens participation without changing the published configuration state', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ closed: true })));
+	vi.stubGlobal('fetch', fetchMock);
+	const data = publishedSurvey([], []);
+	renderAdmin(data);
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Close participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[0][1]?.body))).toEqual({ closed: true });
+	expect(screen.getByText('Published · Closed')).toBeTruthy();
+
+	fetchMock.mockResolvedValue(response({ closed: false }));
+	await fireEvent.click(screen.getByRole('button', { name: 'Reopen participation' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(2));
+	expect(JSON.parse(String(callsFor(fetchMock, 'PATCH')[1][1]?.body))).toEqual({ closed: false });
+	expect(screen.getByText('Published')).toBeTruthy();
+});
+
 afterEach(() => {
 	vi.unstubAllGlobals();
+});
+
+it('hides configurable options and removes legacy options when changing a question to familiarity', async () => {
+	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response()));
+	vi.stubGlobal('fetch', fetchMock);
+	const configuredQuestion = {
+		...question('familiarity', 'Practice', 'practice'),
+		type: 'single' as const,
+		options: [{ id: 'legacy', label: 'Legacy option' }]
+	};
+	renderAdmin(pageData({
+		categories: [uncategorized, category('practice', 'Practice', 1)],
+		questions: [configuredQuestion]
+	}));
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+	await fireEvent.click(screen.getAllByRole('button', { name: /familiarity prompt/ })[0]);
+	await fireEvent.change(screen.getByLabelText('Question type'), { target: { value: 'familiarity' } });
+
+	expect(screen.queryByRole('button', { name: 'Add option' })).toBeNull();
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+	await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+	const savedState = JSON.parse(String(callsFor(fetchMock, 'PUT')[0]![1]?.body)) as { questions: Question[] };
+	expect(savedState.questions[0]).not.toHaveProperty('options');
 });
 
 	it('waits for the final question save before deleting its former category', async () => {
@@ -186,6 +298,85 @@ afterEach(() => {
 		expect(patchBodies.map((body) => body.displayPosition)).toEqual([2, 1, 1]);
 	});
 
+	it('persists the category skippable checkbox', async () => {
+		const categories = [uncategorized, category('practice', 'Practice', 1)];
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).endsWith('/categories/practice') && init?.method === 'PATCH') {
+				return Promise.resolve(response({ category: { ...categories[1], skippable: true } }));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const practiceRow = screen.getByLabelText('Category name: Practice').closest('tr');
+		expect(practiceRow).toBeTruthy();
+		const checkbox = within(practiceRow as HTMLTableRowElement).getByRole('checkbox', { name: 'Practice' });
+		await fireEvent.click(checkbox);
+
+		await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+		const body = JSON.parse(String((callsFor(fetchMock, 'PATCH')[0]![1] as RequestInit).body)) as { skippable: boolean };
+		expect(body).toEqual({ skippable: true });
+	});
+
+	it('shows both reserved categories as hidden and disables their configuration controls', async () => {
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1), retired]
+		}));
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+
+		const categoryTable = screen.getByRole('table');
+		expect(within(categoryTable).getAllByText('RESERVED')).toHaveLength(2);
+		expect(within(categoryTable).getAllByText(/Hidden from participants/)).toHaveLength(2);
+		expect(within(categoryTable).getByText(/Automatically stores retired questions/)).toBeTruthy();
+
+		for (const name of ['Uncategorized', 'Retired']) {
+			const row = within(categoryTable).getByText(name).closest('tr');
+			expect(row).toBeTruthy();
+			expect(within(row as HTMLTableRowElement).queryByLabelText(`Category name: ${name}`)).toBeNull();
+			expect((within(row as HTMLTableRowElement).getByRole('checkbox', { name }) as HTMLInputElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Save name' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Move question up' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Move question down' }) as HTMLButtonElement).disabled).toBe(true);
+			expect((within(row as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }) as HTMLButtonElement).disabled).toBe(true);
+		}
+	});
+
+	it('automatically moves retired questions into Retired and restores their prior category', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({
+			categories: [uncategorized, category('practice', 'Practice', 1, true), retired],
+			questions: [question('q1', 'Practice', 'practice')]
+		}));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		await fireEvent.click(screen.getAllByRole('button', { name: /q1 prompt/ })[0]);
+		expect(Array.from((screen.getByLabelText('Category', { selector: 'select#draft-category' }) as HTMLSelectElement).options).map((option) => option.value)).not.toContain('retired');
+		await fireEvent.click(screen.getByRole('button', { name: 'Retire question' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(1));
+
+		const retiredState = JSON.parse(String((callsFor(fetchMock, 'PUT')[0]![1] as RequestInit).body)) as { questions: Question[] };
+		expect(retiredState.questions[0]).toMatchObject({
+			status: 'retired',
+			categoryId: 'retired',
+			category: 'Retired',
+			retiredFromCategoryId: 'practice',
+			retiredFromCategory: 'Practice'
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Restore question' }));
+		await waitFor(() => expect(callsFor(fetchMock, 'PUT')).toHaveLength(2));
+		const restoredState = JSON.parse(String((callsFor(fetchMock, 'PUT')[1]![1] as RequestInit).body)) as { questions: Question[] };
+		expect(restoredState.questions[0]).toMatchObject({
+			status: 'draft',
+			categoryId: 'practice',
+			category: 'Practice'
+		});
+		expect(restoredState.questions[0]).not.toHaveProperty('retiredFromCategoryId');
+	});
+
 	it('clears the active question category filter after deleting that category', async () => {
 		const categories = [uncategorized, category('practice', 'Practice', 1)];
 		const questions = [question('q1', 'Practice', 'practice'), question('legacy', 'Practice', 'uncategorized')];
@@ -276,6 +467,81 @@ afterEach(() => {
 		expect(screen.getAllByRole('button', { name: /migrated prompt/ })[0]).toBeTruthy();
 	});
 
+	it('lets an administrator unlock the configuration after locking it', async () => {
+		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response({ saved: true })));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		const lockToggle = screen.getByRole('button', { name: 'Unlocked' });
+
+		await fireEvent.click(lockToggle);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Locked' }).getAttribute('aria-pressed')).toBe('true'));
+		expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(false);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Locked' }));
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Unlocked' }).getAttribute('aria-pressed')).toBe('false'));
+		const saves = callsFor(fetchMock, 'PUT').map(([, init]) => JSON.parse(String(init?.body)).locked);
+		expect(saves).toEqual([true, false]);
+	});
+
+	it('marks each question as live, edited or new against the published survey and counts what is pending', async () => {
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response())));
+		const same = { ...question('same', 'Practice', 'practice'), status: 'published' as never };
+		const edited = { ...question('edited', 'Practice', 'practice'), prompt: 'A new prompt', status: 'published' as never };
+		const added = question('added', 'Practice', 'practice');
+		renderAdmin(publishedSurvey([same, edited, added], [same, { ...edited, prompt: 'The old prompt' }]));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		const badgeFor = (id: string) => screen.getByText(`${id} prompt`, { exact: false }).closest('.question-admin-row')?.querySelector('.question-status')?.textContent?.trim();
+		expect(badgeFor('same')).toBe('Live');
+		expect(badgeFor('added')).toBe('New');
+		expect(screen.getByText('A new prompt').closest('.question-admin-row')?.querySelector('.question-status')?.textContent?.trim()).toBe('Edited');
+		expect(screen.getByText('A new prompt').closest('.question-admin-row')?.querySelector('.question-status')?.getAttribute('title')).toContain('question text');
+		expect(screen.getByText(/2 unpublished changes/)).toBeTruthy();
+
+		await fireEvent.change(document.querySelector('select#question-publication') as HTMLSelectElement, { target: { value: 'pending' } });
+		expect(screen.queryByText('same prompt')).toBeNull();
+		expect(screen.getByText('added prompt')).toBeTruthy();
+	});
+
+	it('says nothing is live yet before the survey is published, and has nothing to publish once it matches', async () => {
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response())));
+		const draftSurvey = pageData({ categories: [uncategorized, category('practice', 'Practice', 1)], questions: [question('q1', 'Practice', 'practice')] });
+		const view = renderAdmin(draftSurvey);
+
+		expect(screen.getByText(/The survey is not published/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+		expect(document.querySelector('.question-admin-row .question-status')?.textContent?.trim()).toBe('Draft');
+		view.unmount();
+
+		const live = { ...question('q1', 'Practice', 'practice'), status: 'published' as never };
+		renderAdmin(publishedSurvey([live], [live]));
+		expect(screen.getByText(/matches this configuration/)).toBeTruthy();
+		expect((screen.getByRole('button', { name: 'Nothing to publish' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('shows a loading state on a button until its database save finishes', async () => {
+		const save = Promise.withResolvers<Response>();
+		const fetchMock = vi.fn((input: RequestInfo | URL) => String(input) === '/api/admin/state' ? save.promise : Promise.resolve(response()));
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories: [uncategorized, category('practice', 'Practice', 1)] }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Question engine' }));
+
+		await fireEvent.click(screen.getAllByRole('button', { name: 'New question' })[0]);
+
+		const busyButtons = await screen.findAllByRole('button', { name: 'Saving…' });
+		for (const busyButton of busyButtons) {
+			expect(busyButton.getAttribute('aria-busy')).toBe('true');
+			expect((busyButton as HTMLButtonElement).disabled).toBe(true);
+		}
+		expect(screen.getByText('Saving to the database…')).toBeTruthy();
+
+		save.resolve(response({ saved: true }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull());
+		expect(screen.queryByText('Saving to the database…')).toBeNull();
+		expect(screen.getAllByRole('button', { name: 'New question' })[0].getAttribute('aria-busy')).not.toBe('true');
+	});
+
 	it('blocks category deletion when a published snapshot references it', async () => {
 		const fetchMock = vi.fn((..._request: [RequestInfo | URL, RequestInit?]) => Promise.resolve(response()));
 		vi.stubGlobal('fetch', fetchMock);
@@ -290,7 +556,7 @@ afterEach(() => {
 		await fireEvent.click(within(practiceRow as HTMLTableRowElement).getByRole('button', { name: 'Delete category' }));
 
 		expect(callsFor(fetchMock, 'DELETE')).toHaveLength(0);
-		expect(screen.getByRole('status').textContent).toContain('Categories with questions cannot be deleted.');
+		expect(screen.getByRole('status').textContent).toContain('Publish survey updates to refresh it');
 	});
 
 	it('registers the sample category before persisting sample questions', async () => {

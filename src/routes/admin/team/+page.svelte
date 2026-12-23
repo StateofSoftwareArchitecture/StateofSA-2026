@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { BookOpenCheck, ChartColumn, LayoutDashboard, ListChecks, ShieldCheck, Users, UsersRound } from '@lucide/svelte';
+	import { BookOpenCheck, ChartColumn, LayoutDashboard, ListChecks, ShieldCheck, Users, UsersRound, X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
+	import BusyIcon from '../../../lib/components/BusyIcon.svelte';
 	import TeamMemberCard from '../../../lib/components/TeamMemberCard.svelte';
 	import TeamMemberForm from '../../../lib/components/TeamMemberForm.svelte';
 	import { fetchAvailableAdministrators, fetchTeamMembers } from '../../../lib/team-client';
@@ -15,6 +16,7 @@
 	let editing = $state<TeamMember | undefined>();
 	let formOpen = $state(false);
 	let saving = $state(false);
+	let removingId = $state('');
 
 	onMount(loadMembers);
 
@@ -51,13 +53,21 @@
 	}
 
 	async function removeMember(member: TeamMember) {
-		if (!window.confirm(`Remove ${member.name} from the team?`)) return;
-		const response = await fetch(`/api/team/${member.id}`, { method: 'DELETE' });
-		if (!response.ok) {
+		if (removingId || !window.confirm(`Remove ${member.name} from the team?`)) return;
+		removingId = member.id;
+		error = '';
+		try {
+			const response = await fetch(`/api/team/${member.id}`, { method: 'DELETE' });
+			if (!response.ok) {
+				error = 'Unable to remove team member';
+				return;
+			}
+			await loadMembers();
+		} catch {
 			error = 'Unable to remove team member';
-			return;
+		} finally {
+			removingId = '';
 		}
-		await loadMembers();
 	}
 </script>
 
@@ -104,9 +114,9 @@
 				<section class="panel editor-panel" aria-labelledby="editor-title">
 					<div class="panel-heading"><div><p class="eyebrow">Member record</p><h2 id="editor-title">{editing ? 'Edit member' : 'Add member'}</h2></div></div>
 					{#key editing?.id ?? 'new'}
-						<TeamMemberForm member={editing} {administrators} onsubmit={saveMember} oncancel={() => { formOpen = false; editing = undefined; }} />
+						<TeamMemberForm member={editing} {administrators} {saving} onsubmit={saveMember} oncancel={() => { formOpen = false; editing = undefined; }} />
 					{/key}
-					{#if saving}<p role="status" class="save-state">Saving…</p>{/if}
+					{#if saving}<p role="status" class="save-state">Saving to the database…</p>{/if}
 				</section>
 			{/if}
 
@@ -119,7 +129,7 @@
 				{:else}
 					<div class="member-grid">
 						{#each members as member (member.id)}
-							<div class="member-entry"><TeamMemberCard {member} /><div class="entry-actions">{#if member.isAdministrator}<span class="protected-label">Administrator account</span>{/if}<button class="action-button secondary-action" type="button" onclick={() => { editing = member; formOpen = true; }}>Edit</button><button class="action-button danger-action" type="button" onclick={() => removeMember(member)}>Remove from team</button></div></div>
+							<div class="member-entry"><TeamMemberCard {member} /><div class="entry-actions">{#if member.isAdministrator}<span class="protected-label">Administrator account</span>{/if}<button class="action-button secondary-action" type="button" disabled={Boolean(removingId) || saving} onclick={() => { editing = member; formOpen = true; }}>Edit</button><button class="action-button danger-action" type="button" disabled={Boolean(removingId) || saving} aria-busy={removingId === member.id} onclick={() => removeMember(member)}><BusyIcon busy={removingId === member.id} icon={X} />{removingId === member.id ? 'Removing…' : 'Remove from team'}</button></div></div>
 						{/each}
 					</div>
 				{/if}
@@ -137,7 +147,7 @@
 	.sidebar-bottom { margin-top:auto; padding-top:24px; }.admin-identity { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(197,198,199,.12); padding:16px 5px; }.identity-mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid rgba(102,252,241,.3); color:#66fcf1; }.admin-identity strong,.admin-identity small { display:block; }.admin-identity strong { color:#fff; font-size:10px; }.admin-identity small { font-size:9px; }.return-link { color:#9ea9ad; font-size:10px; }.return-link:hover { color:#66fcf1; }
 	.admin-main { min-width:0; }.admin-topbar { height:62px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid rgba(197,198,199,.13); }.breadcrumb { display:flex; gap:10px; align-items:center; font-size:11px; color:#869196; }.breadcrumb strong { color:#fff; }.topbar-actions { display:flex; align-items:center; gap:16px; }.save-state { color:#7f8e93; font-size:10px; }
 	.admin-content { max-width:1540px; margin:0 auto; padding:34px clamp(20px,3vw,48px) 72px; }.page-heading { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:28px; }.page-heading h1 { margin:8px 0 7px; color:#fff; font-size:32px; line-height:1.1; }.page-heading p:last-child { margin:0; font-size:12px; color:#aeb7ba; }.page-heading-actions { display:flex; gap:8px; }.eyebrow { color:#66fcf1; text-transform:uppercase; letter-spacing:.15em; font-size:9px; font-weight:800; margin:0; }
-	.action-button { min-height:36px; display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:0 12px; font-size:10px; font-weight:800; border:1px solid transparent; cursor:pointer; }.primary-action { color:#0b0c10; background:#66fcf1; }.secondary-action { color:#c5c6c7; background:transparent; border-color:rgba(197,198,199,.24); }.secondary-action:hover { border-color:#66fcf1; color:#66fcf1; }.danger-action { color:#e1a89b; background:transparent; border-color:rgba(225,168,155,.3); }.danger-action:hover { border-color:#e1a89b; }
+	.action-button { min-height:36px; display:inline-flex; justify-content:center; align-items:center; gap:8px; padding:0 12px; font-size:10px; font-weight:800; border:1px solid transparent; cursor:pointer; }.action-button:disabled { opacity:.5; cursor:not-allowed; }.action-button[aria-busy='true']:disabled { opacity:.85; cursor:progress; }.primary-action { color:#0b0c10; background:#66fcf1; }.secondary-action { color:#c5c6c7; background:transparent; border-color:rgba(197,198,199,.24); }.secondary-action:hover { border-color:#66fcf1; color:#66fcf1; }.danger-action { color:#e1a89b; background:transparent; border-color:rgba(225,168,155,.3); }.danger-action:hover { border-color:#e1a89b; }
 	.feedback-banner { padding:12px 14px; margin-bottom:18px; border:1px solid rgba(240,183,167,.24); background:rgba(240,183,167,.06); color:#e7c2b8; font-size:11px; }.panel { background:#11171d; border:1px solid rgba(197,198,199,.13); padding:20px; }.editor-panel { max-width:720px; margin-bottom:14px; }.panel-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }.panel-heading h2 { color:#fff; font-size:16px; margin:7px 0 0; }.data-panel { padding:0; }.table-toolbar { display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid rgba(197,198,199,.13); }.table-toolbar h2 { color:#fff; font-size:16px; margin:7px 0 0; }.record-count { color:#849197; font-size:10px; }.empty-state { min-height:170px; display:grid; place-items:center; color:#8d999e; font-size:11px; }
 	.member-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; padding:20px; }.member-entry { display:grid; gap:8px; }.member-entry :global(.member-card) { background:#151d24; border-color:rgba(197,198,199,.16); min-height:220px; }.entry-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }.protected-label { margin-right:auto; color:#66fcf1; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }
 	:global(.team-admin :focus-visible) { outline:2px solid #66fcf1; outline-offset:2px; }
