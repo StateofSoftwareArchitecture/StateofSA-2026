@@ -68,6 +68,7 @@
 	import { isRetiredCategory } from '../../lib/admin/category-model';
 import { createSaveQueue } from '../../lib/admin/save-queue';
 import { saveDraftBeforePreview } from '../../lib/admin/preview';
+import type { SurveyPreviewInviteExpiry, SurveyPreviewInviteResult } from '../../lib/server/survey-preview-invites';
 import {
 	getFamiliarityOptions,
 	normalizeShowWhen,
@@ -176,6 +177,9 @@ import {
 		}
 		selectedQuestionId = currentSelectedQuestionId;
 	});
+	let inviteEmails = $state('');
+	let inviteExpiry = $state<SurveyPreviewInviteExpiry>('1d');
+	let generatedInvites = $state<SurveyPreviewInviteResult[]>([]);
 
 	const sectionTitle = $derived({
 		overview: t.overviewTitle,
@@ -1064,6 +1068,62 @@ import {
 		);
 	}
 
+	async function copyInviteUrl(url: string): Promise<void> {
+		try {
+			await navigator.clipboard.writeText(url);
+			feedback = t.inviteCopied;
+		} catch {
+			feedback = t.inviteCopyFailure;
+		}
+	}
+
+	async function generatePreviewInvites(): Promise<void> {
+		if (questionMutationBlocked()) return;
+		if (!validateAll()) return;
+		if (draft) {
+			const issues = validateQuestion(draft, adminState.questions);
+			if (issues.length) {
+				validationIssues = collectQuestionValidationIssues(adminState.questions);
+				feedback = t.validationFailed;
+				return;
+			}
+		}
+
+		const emails = [...new Set(inviteEmails.split(/[\n,]/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
+		if (emails.length === 0) {
+			feedback = t.inviteEmailsRequired;
+			return;
+		}
+		if (emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+			feedback = t.inviteEmailsInvalid;
+			return;
+		}
+
+		const saved = await saveDraftBeforePreview(draft ? () => saveQuestionDraft() : persist, () => {});
+		if (!saved) return;
+		try {
+			const response = await fetch('/api/admin/survey/invites', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ emails, expiry: inviteExpiry })
+			});
+			let body: { invites?: unknown; error?: unknown } = {};
+			try {
+				body = await response.json() as { invites?: unknown; error?: unknown };
+			} catch {
+				// Keep the generic delivery error for non-JSON responses.
+			}
+			if (!response.ok) {
+				feedback = typeof body.error === 'string' && body.error.trim() ? body.error : t.inviteDeliveryFailure;
+				return;
+			}
+			generatedInvites = Array.isArray(body.invites) ? body.invites as SurveyPreviewInviteResult[] : [];
+			feedback = t.inviteGeneratedSummary.replace('{count}', String(generatedInvites.length));
+		} catch {
+			feedback = t.inviteDeliveryFailure;
+		}
+	}
+
 	function saveLaunchDate() {
 		if (questionMutationBlocked()) return;
 		persist();
@@ -1340,6 +1400,37 @@ import {
 						<label for="expected-launch-date">{t.expectedLaunchDate}</label>
 						<input id="expected-launch-date" type="date" bind:value={adminState.expectedLaunchDate} disabled={questionMutationLocked || busy.isBusy('launch-date')} aria-busy={busy.isBusy('launch-date')} onchange={() => withBusy('launch-date', saveLaunchDate)} />
 												<div class="survey-publication-actions"><button class="action-button secondary-action" type="button" disabled={questionMutationLocked || busy.isBusy('preview')} aria-busy={busy.isBusy('preview')} onclick={() => withBusy('preview', previewSurvey)}><BusyIcon busy={busy.isBusy('preview')} icon={Eye} />{busy.isBusy('preview') ? t.working : t.previewSurvey}</button><button class="action-button primary-action" type="button" disabled={questionMutationLocked || busy.isBusy('publish-survey') || (adminState.surveyPublished && publication.pending === 0)} aria-busy={busy.isBusy('publish-survey')} onclick={() => withBusy('publish-survey', publishSurvey)}><BusyIcon busy={busy.isBusy('publish-survey')} icon={ShieldCheck} />{busy.isBusy('publish-survey') ? t.publishing : publishButtonLabel()}</button>{#if adminState.surveyPublished}<button class="action-button secondary-action" type="button" disabled={busy.isBusy('survey-status')} aria-busy={busy.isBusy('survey-status')} onclick={() => withBusy('survey-status', () => setSurveyClosed(!adminState.surveyClosed))}><BusyIcon busy={busy.isBusy('survey-status')} icon={adminState.surveyClosed ? LockKeyholeOpen : LockKeyhole} />{busy.isBusy('survey-status') ? t.working : adminState.surveyClosed ? t.reopenSurvey : t.closeSurvey}</button>{/if}</div>
+						<div class="survey-preview-invites">
+							<label for="invite-emails">{t.inviteEmailsLabel}</label>
+							<p id="invite-emails-help">{t.inviteEmailsDescription}</p>
+							<textarea id="invite-emails" rows="4" aria-describedby="invite-emails-help" bind:value={inviteEmails}></textarea>
+							<label for="invite-expiry">{t.inviteExpiryLabel}</label>
+							<select id="invite-expiry" bind:value={inviteExpiry}>
+								<option value="1h">1h</option>
+								<option value="4h">4h</option>
+								<option value="1d">1d</option>
+								<option value="3d">3d</option>
+								<option value="7d">7d</option>
+							</select>
+							<button class="action-button secondary-action" type="button" disabled={questionMutationLocked || busy.isBusy('preview-invites')} aria-busy={busy.isBusy('preview-invites')} onclick={() => withBusy('preview-invites', generatePreviewInvites)}><BusyIcon busy={busy.isBusy('preview-invites')} icon={Eye} />{busy.isBusy('preview-invites') ? t.inviteGenerating : t.inviteGenerate}</button>
+							{#if generatedInvites.length > 0}
+								<div class="invite-results" aria-labelledby="invite-results-title">
+									<h3 id="invite-results-title">{t.inviteResultsTitle}</h3>
+									{#each generatedInvites as invite (invite.email)}
+										<article class="invite-result">
+											<strong>{invite.email}</strong>
+											<code>{invite.url}</code>
+											<time datetime={invite.expiresAt}>{t.inviteExpiresAt}: {invite.expiresAt}</time>
+											<span class={{ 'invite-status-sent': invite.delivery === 'sent', 'invite-status-failed': invite.delivery === 'failed', 'invite-status-unavailable': invite.delivery === 'unavailable' }}>
+												{invite.delivery === 'sent' ? t.inviteStatusSent : invite.delivery === 'failed' ? t.inviteStatusFailed : t.inviteStatusUnavailable}
+											</span>
+											{#if invite.error}<small>{invite.error}</small>{/if}
+											<button class="quiet-button" type="button" onclick={() => copyInviteUrl(invite.url)}>{t.inviteCopy}</button>
+										</article>
+									{/each}
+								</div>
+							{/if}
+						</div>
 					</div>
 				</section>
 				<div class="overview-columns">
@@ -1549,6 +1640,7 @@ import {
 	.results-overview { display:grid; grid-template-columns:minmax(240px,.75fr) minmax(0,1.25fr); gap:12px; }.result-context h2,.result-empty h2 { margin:8px 0 12px; }.result-context > p:not(.eyebrow),.result-empty > p { color:#9ca8ac; font-size:11px; line-height:1.6; }.result-meta { display:flex; justify-content:space-between; border-top:1px solid rgba(197,198,199,.13); padding:12px 0; font-size:10px; }.result-meta strong { color:#fff; }.result-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:250px; }.result-chart { width:100%; height:85px; display:flex; align-items:end; gap:10px; border-bottom:1px solid rgba(197,198,199,.14); margin-bottom:22px; }.result-chart span { flex:1; height:6%; background:rgba(102,252,241,.25); }.result-chart span:nth-child(2) { height:12%; }.result-chart span:nth-child(3) { height:9%; }.result-chart span:nth-child(4) { height:18%; }.result-chart span:nth-child(5) { height:4%; }.export-actions { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-top:14px; padding:20px; background:#11171d; border:1px solid rgba(197,198,199,.13); }.export-actions h2 { margin:0 0 7px; }.export-actions p { color:#89969b; font-size:10px; margin:0; }.export-actions > div:last-child { display:flex; flex-wrap:wrap; gap:8px; }
 	:global(.admin-content :focus-visible),:global(.admin-workspace button:focus-visible),:global(.admin-workspace a:focus-visible),:global(.admin-workspace input:focus-visible),:global(.admin-workspace select:focus-visible),:global(.admin-workspace textarea:focus-visible) { outline:2px solid #66fcf1; outline-offset:2px; }
 	.survey-publication-panel { margin-top:14px; }.survey-publication-panel > p { max-width:760px; margin:14px 0; color:#9ca8ac; font-size:11px; line-height:1.6; }.survey-publication-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px 14px; padding-top:14px; border-top:1px solid rgba(197,198,199,.13); }.survey-publication-controls > label { grid-column:1 / -1; color:#aeb7ba; font-size:10px; }.survey-publication-controls > input { width:min(260px,100%); color-scheme:dark; }.survey-publication-actions { grid-column:2; grid-row:2 / span 2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+	.survey-preview-invites { display:grid; grid-column:1 / -1; gap:8px; margin-top:12px; padding-top:14px; border-top:1px solid rgba(197,198,199,.13); }.survey-preview-invites label { color:#aeb7ba; font-size:10px; }.survey-preview-invites p { margin:0; color:#8f999d; font-size:12px; }.survey-preview-invites textarea { min-height:88px; resize:vertical; }.survey-preview-invites select { width:min(160px,100%); }.invite-results { display:grid; gap:10px; margin-top:8px; }.invite-results h3 { margin:0; font-size:14px; }.invite-result { display:grid; gap:5px; padding:12px; border:1px solid rgba(197,198,199,.13); border-radius:8px; }.invite-result code { overflow-wrap:anywhere; color:#66fcf1; }.invite-result time, .invite-result small { color:#8f999d; font-size:11px; }.invite-status-sent { color:#6ee7b7; }.invite-status-failed { color:#fda4af; }.invite-status-unavailable { color:#fcd34d; }
 	@media (max-width:760px) { .survey-publication-controls { grid-template-columns:1fr; }.survey-publication-actions { grid-column:1; grid-row:auto; justify-content:stretch; }.survey-publication-actions button { flex:1; } }
 	@media (max-width:1100px) { .admin-workspace { grid-template-columns:205px minmax(0,1fr); }.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.question-admin-layout { grid-template-columns:1fr; }.question-editor { max-width:none; }.question-toolbar { align-items:flex-start; flex-direction:column; }.question-toolbar-actions { width:100%; }.question-toolbar-actions .search-field { flex:1; }.small-screen-create { display:inline-flex; } }
 	@media (max-width:760px) { .admin-workspace { display:block; }.admin-sidebar { padding:12px 14px; border-right:0; border-bottom:1px solid rgba(197,198,199,.15); }.admin-brand { padding:4px 2px 12px; }.sidebar-label,.sidebar-bottom,.team-management-link { display:none; }.admin-nav { display:flex; gap:4px; overflow-x:auto; }.admin-nav button { width:auto; flex:none; padding:0 10px; font-size:9px; }.admin-topbar { height:52px; padding:0 16px; }.admin-content { padding:25px 16px 50px; }.page-heading { align-items:flex-start; flex-direction:column; }.page-heading h1 { font-size:28px; }.page-heading p:last-child { max-width:100%; }.page-heading-actions { width:100%; }.page-heading-actions .action-button { flex:1; }.overview-columns,.results-overview { grid-template-columns:1fr; }.question-toolbar-actions { flex-wrap:wrap; }.question-toolbar-actions .search-field { min-width:100%; }.question-admin-row { grid-template-columns:minmax(0,1fr) 82px 62px 52px 46px; gap:4px; padding:6px; }.question-row-main { gap:6px; }.question-row-text strong { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; }.type-cell { font-size:8px; }.question-status { font-size:7px; padding:3px 4px; }.row-actions button { width:23px; }.category-table { display:block; width:100%; }.category-table thead,.category-table tbody,.category-table tr { display:block; }.category-table thead tr,.category-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(52px,auto) minmax(64px,auto); gap:0 8px; }.category-table thead th:last-child { display:none; }.category-table tbody td { min-width:0; }.category-table tbody td:last-child { grid-column:1 / -1; }.category-table .category-inline-input { width:100%; min-width:0; }.category-row-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }.category-row-actions button { width:100%; min-width:0; min-height:36px; justify-content:center; text-align:center; }.flow-node { grid-template-columns:24px minmax(0,1fr) 48px; gap:8px; padding:10px; }.flow-node > .question-status { grid-column:2; grid-row:2; }.flow-node > .row-actions { grid-column:3; grid-row:1 / span 2; }.flow-node-meta { gap:5px; }.export-actions { align-items:flex-start; flex-direction:column; }.question-footer { align-items:flex-start; flex-direction:column; }.question-footer > div { width:100%; }.question-footer > div button { flex:1; } }

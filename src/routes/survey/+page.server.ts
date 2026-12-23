@@ -11,11 +11,35 @@ export const prerender = false;
 
 export const load: PageServerLoad = async ({ url, locals, parent }) => {
 	const locale: Locale = typeof parent === 'function' ? (await parent()).locale : 'en';
+import { SurveyPreviewInviteService } from '../../lib/server/survey-preview-invites';
+
+export const prerender = false;
+
+async function loadDraftPreview(database: Parameters<typeof surveyCategoriesFor>[0], isAuthenticated: boolean, previewSource: 'admin' | 'invite') {
+	const categories = await surveyCategoriesFor(database, defaultSurveyId);
+	const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: 1, displayPosition: 1 }).toArray();
+	return {
+		routeMode: 'preview' as const,
+		previewSource,
+		expectedLaunchDate: '',
+		surveyClosed: false,
+		questions: documents.flatMap((document) => {
+			const question = toParticipantQuestion(document, categories);
+			return question ? [question] : [];
+		}),
+		isAuthenticated
+	};
+}
+
+export const load: PageServerLoad = async ({ url, locals }) => {
 	const previewQueryValue = '1';
 	const ascendingSortDirection = 1;
+	const invite = url.searchParams.get('invite');
 	const preview = url.searchParams.get('preview') === previewQueryValue;
 
-	if (preview && !locals.user?.roles.includes('admin')) error(403, 'Administrator access is required to preview drafts');
+	if (invite === null && preview && !locals.user?.roles.includes('admin')) {
+		error(403, 'Administrator access is required to preview drafts');
+	}
 
 	const database = await getDatabase();
 	if (preview) {
@@ -25,7 +49,14 @@ export const load: PageServerLoad = async ({ url, locals, parent }) => {
 			const question = toParticipantQuestion(document, categories, locale);
 			return question ? [question] : [];
 		}), isAuthenticated: Boolean(locals.user) };
+	if (invite !== null) {
+		const inviteResult = await new SurveyPreviewInviteService(database, null).resolveInvite(invite);
+		if (inviteResult === null) error(404, 'Preview invitation not found');
+		if ('status' in inviteResult) error(410, 'Preview invitation has expired');
+		return loadDraftPreview(database, Boolean(locals.user), 'invite');
 	}
+
+	if (preview) return loadDraftPreview(database, Boolean(locals.user), 'admin');
 
 	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
 	if (!survey) {

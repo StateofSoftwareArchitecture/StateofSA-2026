@@ -1,6 +1,10 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+
+const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto }));
+
 import SurveyPage from '../../routes/survey/+page.svelte';
 import type { SurveyQuestion } from '../survey/model';
 
@@ -74,6 +78,7 @@ function renderPreview(previewQuestions: SurveyQuestion[] = questions, previewCa
 	return render(SurveyPage, {
 		data: {
 			routeMode: 'preview',
+			previewSource: 'admin',
 			expectedLaunchDate: '',
 			questions: previewQuestions,
 			categories: previewCategories,
@@ -85,6 +90,34 @@ function renderPreview(previewQuestions: SurveyQuestion[] = questions, previewCa
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+it('lets an invited preview reach review without submitting and exits to the public site', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	const fetch = vi.fn();
+	vi.stubGlobal('fetch', fetch);
+	goto.mockClear();
+
+	render(SurveyPage, {
+		data: {
+			routeMode: 'preview',
+			previewSource: 'invite',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: false
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Review your responses' })).toBeTruthy();
+	expect(screen.queryByRole('button', { name: /submit/i })).toBeNull();
+	expect(fetch).not.toHaveBeenCalled();
+
+	await fireEvent.click(screen.getByRole('button', { name: /exit preview/i }));
+	expect(goto).toHaveBeenCalledWith('/');
 });
 
 it('keeps configured answer order and scale direction without randomization', async () => {

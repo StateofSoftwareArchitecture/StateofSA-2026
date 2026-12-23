@@ -106,6 +106,7 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 - `/profile/results/<id>` — A participant's own completed survey responses
 - `/survey` — Authenticated participant entry point; closed until a survey is published and open
 - `/survey?preview=1` — Administrator-only draft preview
+- `/survey?invite=<temporary-token>` — Expiring preview invitation link for a draft reviewer; answers are temporary and never submitted
 - `/admin` — Administrator-only portal
 
 ## Development
