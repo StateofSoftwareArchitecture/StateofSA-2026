@@ -6,103 +6,126 @@ import { defaultSurveyId, forthcomingSurveyStatuses, publishedQuestionStatus, pu
 import { selectPublishedQuestionDocuments } from '../../lib/server/publication';
 import { surveyCategoriesFor, toParticipantQuestion } from '../../lib/server/survey-questions';
 import { type Locale } from '../../lib/locales';
-
-export const prerender = false;
-
-export const load: PageServerLoad = async ({ url, locals, parent }) => {
-	const locale: Locale = typeof parent === 'function' ? (await parent()).locale : 'en';
 import { SurveyPreviewInviteService } from '../../lib/server/survey-preview-invites';
+import type { Db } from 'mongodb';
 
 export const prerender = false;
 
-async function loadDraftPreview(database: Parameters<typeof surveyCategoriesFor>[0], isAuthenticated: boolean, previewSource: 'admin' | 'invite') {
+type Database = Db;
+type SurveyLoadState = {
+	routeMode: 'waiting' | 'participant';
+	expectedLaunchDate: string;
+	surveyClosed: boolean;
+	questions: Array<NonNullable<ReturnType<typeof toParticipantQuestion>>>;
+	isAuthenticated: boolean;
+};
+
+async function loadDraftPreview(
+	database: Parameters<typeof surveyCategoriesFor>[0],
+	isAuthenticated: boolean,
+	previewSource: 'admin' | 'invite',
+	locale: Locale
+) {
 	const categories = await surveyCategoriesFor(database, defaultSurveyId);
-	const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: 1, displayPosition: 1 }).toArray();
+	const documents = await database
+		.collection('questions')
+		.find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } })
+		.sort({ page: 1, displayPosition: 1 })
+		.toArray();
 	return {
 		routeMode: 'preview' as const,
 		previewSource,
 		expectedLaunchDate: '',
 		surveyClosed: false,
 		questions: documents.flatMap((document) => {
-			const question = toParticipantQuestion(document, categories);
+			const question = toParticipantQuestion(document, categories, locale);
 			return question ? [question] : [];
 		}),
 		isAuthenticated
 	};
 }
 
-export const load: PageServerLoad = async ({ url, locals }) => {
-	const previewQueryValue = '1';
+function waitingState(expectedLaunchDate: string, surveyClosed: boolean, isAuthenticated: boolean): SurveyLoadState {
+	return { routeMode: 'waiting', expectedLaunchDate, surveyClosed, questions: [], isAuthenticated };
+}
+
+async function loadUnavailableSurvey(
+	database: Parameters<typeof surveyCategoriesFor>[0],
+	isAuthenticated: boolean
+): Promise<SurveyLoadState> {
+	const closedSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: surveyStatuses.closed });
+	if (closedSurvey) return waitingState('', true, isAuthenticated);
+
+	const forthcoming = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: forthcomingSurveyStatuses } });
+	return waitingState(typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '', false, isAuthenticated);
+}
+
+function loadWaitingSurvey(survey: Record<string, unknown>, isAuthenticated: boolean): SurveyLoadState {
+	const launch = survey.expectedLaunchDate;
+	const launchDate = launch instanceof Date ? launch : new Date(String(launch));
+	return waitingState(launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''), false, isAuthenticated);
+}
+
+async function loadParticipantSurvey(
+	database: Parameters<typeof surveyCategoriesFor>[0],
+	survey: Record<string, unknown>,
+	isAuthenticated: boolean,
+	locale: Locale
+): Promise<SurveyLoadState> {
 	const ascendingSortDirection = 1;
-	const invite = url.searchParams.get('invite');
-	const preview = url.searchParams.get('preview') === previewQueryValue;
-
-	if (invite === null && preview && !locals.user?.roles.includes('admin')) {
-		error(403, 'Administrator access is required to preview drafts');
-	}
-
-	const database = await getDatabase();
-	if (preview) {
-		const categories = await surveyCategoriesFor(database, defaultSurveyId);
-		const documents = await database.collection('questions').find({ surveyId: defaultSurveyId, status: { $ne: retiredQuestionStatus } }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
-		return { routeMode: 'preview' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
-			const question = toParticipantQuestion(document, categories, locale);
-			return question ? [question] : [];
-		}), isAuthenticated: Boolean(locals.user) };
-	if (invite !== null) {
-		const inviteResult = await new SurveyPreviewInviteService(database, null).resolveInvite(invite);
-		if (inviteResult === null) error(404, 'Preview invitation not found');
-		if ('status' in inviteResult) error(410, 'Preview invitation has expired');
-		return loadDraftPreview(database, Boolean(locals.user), 'invite');
-	}
-
-	if (preview) return loadDraftPreview(database, Boolean(locals.user), 'admin');
-
-	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
-	if (!survey) {
-		const closedSurvey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: surveyStatuses.closed });
-		if (closedSurvey) {
-			return {
-				routeMode: 'waiting' as const,
-				expectedLaunchDate: '',
-				surveyClosed: true,
-				questions: [],
-				isAuthenticated: Boolean(locals.user)
-			};
-		}
-		const forthcoming = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: forthcomingSurveyStatuses } });
-		return {
-			routeMode: 'waiting' as const,
-			expectedLaunchDate: typeof forthcoming?.expectedLaunchDate === 'string' ? forthcoming.expectedLaunchDate : '',
-			surveyClosed: false,
-			questions: [],
-			isAuthenticated: Boolean(locals.user)
-		};
-	}
-
-	if (resolveSurveyAvailability({
-		status: survey.status,
-		expectedLaunchDate: survey.expectedLaunchDate
-	}) !== 'open') {
-		const launch = survey.expectedLaunchDate;
-		const launchDate = launch instanceof Date ? launch : new Date(String(launch));
-		return {
-			routeMode: 'waiting' as const,
-			expectedLaunchDate: launchDate.toISOString?.().slice(0, 10) ?? String(launch ?? ''),
-			surveyClosed: false,
-			questions: [],
-			isAuthenticated: Boolean(locals.user)
-		};
-	}
-
 	const surveyDocument = survey as Record<string, unknown>;
 	const fallbackDocuments = Array.isArray(surveyDocument.publishedQuestions)
 		? []
-		: await database.collection('questions').find({ surveyId: defaultSurveyId, status: publishedQuestionStatus }).sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection }).toArray();
+		: await database
+				.collection('questions')
+				.find({ surveyId: defaultSurveyId, status: publishedQuestionStatus })
+				.sort({ page: ascendingSortDirection, displayPosition: ascendingSortDirection })
+				.toArray();
 	const documents = selectPublishedQuestionDocuments(surveyDocument, fallbackDocuments);
 	const categories = await surveyCategoriesFor(database, defaultSurveyId);
-	return { routeMode: 'participant' as const, expectedLaunchDate: '', surveyClosed: false, questions: documents.flatMap((document) => {
-		const question = toParticipantQuestion(document, categories, locale);
-		return question ? [question] : [];
-	}), isAuthenticated: Boolean(locals.user) };
+	return {
+		routeMode: 'participant',
+		expectedLaunchDate: '',
+		surveyClosed: false,
+		questions: documents.flatMap((document) => {
+			const question = toParticipantQuestion(document, categories, locale);
+			return question ? [question] : [];
+		}),
+		isAuthenticated
+	};
+}
+
+async function loadInvitePreview(
+	database: Database,
+	invite: string,
+	isAuthenticated: boolean,
+	locale: Locale
+) {
+	const inviteResult = await new SurveyPreviewInviteService(database, null).resolveInvite(invite);
+	if (inviteResult === null) error(404, 'Preview invitation not found');
+	if ('status' in inviteResult) error(410, 'Preview invitation has expired');
+	return loadDraftPreview(database, isAuthenticated, 'invite', locale);
+}
+
+function ensureAdminPreviewAccess(preview: boolean, roles: string[] | undefined) {
+	if (preview && !roles?.includes('admin')) error(403, 'Administrator access is required to preview drafts');
+}
+
+export const load: PageServerLoad = async ({ url, locals, parent }) => {
+	const locale: Locale = typeof parent === 'function' ? (await parent()).locale : 'en';
+	const invite = url.searchParams.get('invite');
+	const preview = url.searchParams.get('preview') === '1';
+	const isAuthenticated = Boolean(locals.user);
+	ensureAdminPreviewAccess(invite === null && preview, locals.user?.roles);
+
+	const database = await getDatabase();
+	if (invite !== null) return loadInvitePreview(database, invite, isAuthenticated, locale);
+	if (preview) return loadDraftPreview(database, isAuthenticated, 'admin', locale);
+
+	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } });
+	if (!survey) return loadUnavailableSurvey(database, isAuthenticated);
+	if (resolveSurveyAvailability({ status: survey.status, expectedLaunchDate: survey.expectedLaunchDate }) !== 'open') {
+		return loadWaitingSurvey(survey as Record<string, unknown>, isAuthenticated);
+	}
+	return loadParticipantSurvey(database, survey as Record<string, unknown>, isAuthenticated, locale);
 };
