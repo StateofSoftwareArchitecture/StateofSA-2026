@@ -102,6 +102,62 @@ function callsFor(fetchMock: FetchMock, method: string) {
 	});
 }
 
+it('generates normalized preview invites after saving the current draft and renders delivery results', async () => {
+	const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+		if (String(input) === '/api/admin/state') return Promise.resolve(response());
+		return Promise.resolve(response({
+			invites: [
+				{
+					email: 'alice@example.com',
+					url: 'https://example.test/survey?invite=alice-token',
+					expiresAt: '2026-12-22T12:00:00.000Z',
+					delivery: 'sent'
+				},
+				{
+					email: 'bob@example.com',
+					url: 'https://example.test/survey?invite=bob-token',
+					expiresAt: '2026-12-22T12:00:00.000Z',
+					delivery: 'unavailable'
+				}
+			]
+		}));
+	});
+	vi.stubGlobal('fetch', fetchMock);
+	const writeText = vi.fn(async () => undefined);
+	Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+	renderAdmin(pageData({ questions: [question('q1', 'Uncategorized', 'uncategorized')] }));
+
+	await fireEvent.input(screen.getByLabelText('Invite email addresses'), { target: { value: ' Alice@Example.com\nbob@example.com, alice@example.com ' } });
+	await fireEvent.change(screen.getByLabelText('Invite expiry'), { target: { value: '1d' } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Generate & send preview invites' }));
+
+	await waitFor(() => expect(callsFor(fetchMock, 'POST')).toHaveLength(1));
+	const calls = fetchMock.mock.calls;
+	expect(calls.findIndex(([input]) => String(input) === '/api/admin/state')).toBeLessThan(calls.findIndex(([input]) => String(input) === '/api/admin/survey/invites'));
+	expect(JSON.parse(String(callsFor(fetchMock, 'POST')[0]![1]?.body))).toEqual({
+		emails: ['alice@example.com', 'bob@example.com'],
+		expiry: '1d'
+	});
+	expect(screen.getByText('alice@example.com')).toBeTruthy();
+	expect(screen.getByText('https://example.test/survey?invite=alice-token')).toBeTruthy();
+	expect(screen.getByText('sent')).toBeTruthy();
+	expect(screen.getByText('unavailable')).toBeTruthy();
+
+	await fireEvent.click(screen.getAllByRole('button', { name: 'Copy invite link' })[0]!);
+	expect(writeText).toHaveBeenCalledWith('https://example.test/survey?invite=alice-token');
+});
+
+it('renders invite validation feedback without sending a request', async () => {
+	const fetchMock = vi.fn(() => Promise.resolve(response()));
+	vi.stubGlobal('fetch', fetchMock);
+	renderAdmin(pageData());
+
+	await fireEvent.click(screen.getByRole('button', { name: 'Generate & send preview invites' }));
+
+	expect(screen.getByText('Enter at least one email address.')).toBeTruthy();
+	expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it('closes and reopens participation without changing the published configuration state', async () => {
 	const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(response({ closed: true })));
 	vi.stubGlobal('fetch', fetchMock);

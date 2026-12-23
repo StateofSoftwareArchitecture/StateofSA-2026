@@ -478,5 +478,22 @@ export const adminUi = {
 	typeNumeric: 'Numeric',
 	typeFamiliarity: 'Familiarity',
 	typeDropdown: 'Dropdown',
-	typeCurrency: 'Currency (ISO 4217)'
+	typeCurrency: 'Currency (ISO 4217)',
+	inviteEmailsLabel: 'Invite email addresses',
+	inviteEmailsDescription: 'Enter comma- or newline-separated addresses for draft preview invitations.',
+	inviteEmailsRequired: 'Enter at least one email address.',
+	inviteEmailsInvalid: 'Enter valid email addresses before generating invitations.',
+	inviteExpiryLabel: 'Invite expiry',
+	inviteGenerate: 'Generate & send preview invites',
+	inviteGenerating: 'Generating preview invites…',
+	inviteGeneratedSummary: 'Generated {count} preview invitation(s).',
+	inviteResultsTitle: 'Generated preview invitations',
+	inviteExpiresAt: 'Expires',
+	inviteStatusSent: 'sent',
+	inviteStatusFailed: 'failed',
+	inviteStatusUnavailable: 'unavailable',
+	inviteCopy: 'Copy invite link',
+	inviteCopied: 'Invite link copied.',
+	inviteCopyFailure: 'Could not copy the invite link. Use the visible URL instead.',
+	inviteDeliveryFailure: 'Preview invite delivery failed.'
 } as const;
