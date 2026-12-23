@@ -100,6 +100,8 @@ describe('survey publication route', () => {
 			prompt: 'Texto publicado',
 			options: [{ label: 'Sí' }]
 		});
+	});
+
 	it('keeps preview=1 administrator-only before accessing survey data', async () => {
 		setupDatabase();
 		getDatabase.mockClear();
