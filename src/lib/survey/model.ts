@@ -1,4 +1,5 @@
 import { currencyAnswerLabel, isCurrencyAmount, isCurrencyCode, normalizeCurrencyAmount } from './currencies';
+import { localizedText, type SupportedLocale } from '../locales/text';
 
 export type QuestionType = 'directions' | 'scale' | 'multi' | 'single' | 'essay' | 'shortText' | 'numeric' | 'familiarity' | 'dropdown' | 'currency';
 
@@ -67,18 +68,16 @@ export function getFamiliarityOptions(labels: FamiliarityLabels): SurveyOption[]
 	];
 }
 
-export function normalizeSurveyOptions(value: unknown): SurveyOption[] {
+export function normalizeSurveyOptions(value: unknown, locale: SupportedLocale = 'en'): SurveyOption[] {
 	if (!Array.isArray(value)) return [];
 	return value.map((option, index) => {
 		const raw = option && typeof option === 'object' ? option as Record<string, unknown> : {};
-		const localizedLabel = raw.label && typeof raw.label === 'object'
-			? (raw.label as Record<string, unknown>).EN ?? Object.values(raw.label as Record<string, unknown>)[0]
-			: raw.label;
+		const localizedLabel = localizedText(raw.label, locale) ?? raw.label;
 		return {
 			...raw,
 			id: typeof raw.id === 'string' && raw.id ? raw.id : `option-${index + 1}`,
 			label: String(localizedLabel ?? ''),
-			...(Array.isArray(raw.subOptions) ? { subOptions: normalizeSurveyOptions(raw.subOptions) } : {})
+			...(Array.isArray(raw.subOptions) ? { subOptions: normalizeSurveyOptions(raw.subOptions, locale) } : {})
 		} as SurveyOption;
 	});
 }
