@@ -479,7 +479,24 @@ export const adminUi = {
 	typeNumeric: 'Numérica',
 	typeFamiliarity: 'Familiaridade',
 	typeDropdown: 'Lista suspensa',
-	typeCurrency: 'Moeda (ISO 4217)'
+	typeCurrency: 'Moeda (ISO 4217)',
+	inviteEmailsLabel: 'Endereços de e-mail para convites',
+	inviteEmailsDescription: 'Informe endereços separados por vírgulas ou quebras de linha para convites de pré-visualização do rascunho.',
+	inviteEmailsRequired: 'Informe pelo menos um endereço de e-mail.',
+	inviteEmailsInvalid: 'Informe endereços de e-mail válidos antes de gerar os convites.',
+	inviteExpiryLabel: 'Expiração do convite',
+	inviteGenerate: 'Gerar e enviar convites de pré-visualização',
+	inviteGenerating: 'Gerando convites de pré-visualização…',
+	inviteGeneratedSummary: '{count} convite(s) de pré-visualização gerado(s).',
+	inviteResultsTitle: 'Convites de pré-visualização gerados',
+	inviteExpiresAt: 'Expira em',
+	inviteStatusSent: 'enviado',
+	inviteStatusFailed: 'falhou',
+	inviteStatusUnavailable: 'indisponível',
+	inviteCopy: 'Copiar link do convite',
+	inviteCopied: 'Link do convite copiado.',
+	inviteCopyFailure: 'Não foi possível copiar o link do convite. Use a URL visível.',
+	inviteDeliveryFailure: 'Não foi possível enviar os convites de pré-visualização.'
 } as const;
 
 export const homeUi = {
