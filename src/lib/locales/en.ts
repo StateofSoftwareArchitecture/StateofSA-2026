@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'A better map of architecture practice starts with your experience.',
 	previewIntroSummary: 'A short, representative walkthrough of the survey engine. The configured production survey, social sign-in, and response database are not connected in this prototype.',
 	introSummary: 'Review your responses before sending them to the survey service.',
+	questionsLanguageNotice: "Survey questions are currently available in English. Translated questions are planned for next year's survey.",
 	introTime: 'About 20 minutes',
 	introQuestions: 'Grouped by category',
 	introPrivacyTitle: 'How responses are handled',
