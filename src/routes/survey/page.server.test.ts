@@ -102,6 +102,23 @@ describe('survey publication route', () => {
 		});
 	});
 
+	it.each([
+		['pt-BR', 'Comece pelo contexto do seu trabalho.'],
+		['es', 'Empieza por el contexto de tu trabajo.'],
+		['uk-UA', 'Почнімо з контексту вашої роботи.']
+	])('uses catalog question translations when persisted questions only have English text (%s)', async (locale, expectedPrompt) => {
+		setupDatabase();
+		publishedQuestion.id = 'context-intro';
+		publishedQuestion.prompt = { EN: 'Published text' };
+		const participant = await load({
+			url: new URL('http://localhost/survey'),
+			locals: { user: null },
+			parent: async () => ({ locale })
+		} as unknown as Parameters<typeof load>[0]) as SurveyRouteResult;
+
+		expect(participant.questions[0]?.prompt).toBe(expectedPrompt);
+	});
+
 	it('keeps preview=1 administrator-only before accessing survey data', async () => {
 		setupDatabase();
 		getDatabase.mockClear();
