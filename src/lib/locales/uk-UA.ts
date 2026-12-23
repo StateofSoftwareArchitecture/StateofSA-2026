@@ -1,0 +1,243 @@
+import type { SurveyQuestion } from '../survey/model';
+
+export const surveyUi = {
+	brand: 'State of Software Architecture',
+	previewPageTitle: 'Попередній перегляд опитування',
+	previewPageDescription: 'Перегляньте чернетку опитування без надсилання відповідей.',
+	participantPageTitle: 'Опитування учасника',
+	participantPageDescription: 'Пройдіть і надішліть опитування State of Software Architecture.',
+	participantLabel: 'Опитування учасника',
+	participantNotice: 'Увійдіть перед надсиланням. Після перевірки відповіді буде надіслано до сервісу опитувань.',
+	introEyebrow: 'Опитування учасника',
+	waitEyebrow: 'Участь ще не відкрита',
+	waitTitle: 'Опитування ще не відкрите.',
+	waitSummary: 'Поверніться, коли опитування відкриється. Поки участь закрита, почати або надіслати відповідь неможливо.',
+	closedTitle: 'Участь в опитуванні закрита.',
+	closedSummary: 'Опитування більше не приймає відповіді.',
+	expectedLaunchDateLabel: 'Очікувана дата запуску',
+	launchDateNotAnnounced: 'Не оголошено',
+	returnToPublicSite: 'Повернутися на головну',
+	draftPreviewLabel: 'Попередній перегляд чернетки адміністратором',
+	draftPreviewNotice: 'Лише перегляд. Відповіді тимчасові й не можуть бути надіслані.',
+	previewPrivacyTitle: 'Конфіденційність у цьому перегляді',
+	previewPrivacy: 'Чернеткові відповіді існують лише на цій сторінці й видаляються після завершення перегляду.',
+	previewDraftAction: 'Відкрити перегляд чернетки',
+	exitPreviewAction: 'Вийти з перегляду',
+	backToAdministration: 'Повернутися до адміністрування',
+	introTitle: 'Краща мапа архітектурних практик починається з вашого досвіду.',
+	previewIntroSummary: 'Короткий показовий огляд рушія опитування. Налаштовані виробниче опитування, соціальний вхід і база відповідей не підключені в цьому прототипі.',
+	introSummary: 'Перегляньте відповіді перед надсиланням до сервісу опитувань.',
+	introTime: 'Близько 20 хвилин',
+	introQuestions: 'Згруповано за категоріями',
+	introPrivacyTitle: 'Як обробляються відповіді',
+	introPrivacy: 'Відповіді надсилаються до сервісу опитувань лише після перевірки й підтвердження.',
+	startSurvey: 'Почати опитування',
+	back: 'Назад',
+	continue: 'Продовжити',
+	review: 'Перевірити відповіді',
+	reviewTitle: 'Перевірте свої відповіді',
+	reviewEyebrow: 'Фінальна перевірка',
+	previewReviewSummary: 'Перевірте наведені нижче чернеткові відповіді. Вони тимчасові й не можуть бути надіслані.',
+	signInRequired: 'Щоб надіслати відповіді, потрібно ввійти.',
+	signInToSubmit: 'Увійти й надіслати',
+	reviewSummary: 'Перевірте наведені нижче відповіді. До надсилання можна повернутися до будь-якого розділу.',
+	editSection: 'Редагувати розділ',
+	submitResponse: 'Надіслати відповіді',
+	submittingResponse: 'Надсилання…',
+	completeTitle: 'Відповідь надіслано',
+	completeSummary: 'Вашу відповідь надіслано до сервісу опитувань.',
+	participantId: 'ID відповіді',
+	responseStatus: 'Статус відповіді',
+	statusComplete: 'Завершено',
+	statusSkipped: 'Пропущено',
+	statusMissing: 'Без відповіді',
+	required: 'Обов’язково',
+	optional: 'Необов’язково',
+	categorySkip: 'Пропустити цю категорію',
+	categoryUnskip: 'Відповісти на цю категорію',
+	uncategorizedQuestionGroup: 'Додаткові запитання',
+	skipStatus: 'Пропущені запитання позначено нижче. До завершення опитування можна знову відповісти на будь-яке з них.',
+	questionUnskip: 'Відповісти на це запитання',
+	validationHeading: 'Деякі відповіді потребують уваги',
+	validationSummary: 'Дайте відповідь на кожне обов’язкове запитання або пропустіть його, щоб продовжити.',
+	numericInvalid: 'Введіть дійсне число.',
+	numericMinimum: 'Введіть число не менше {min}.',
+	numericMaximum: 'Введіть число не більше {max}.',
+	numericRange: 'Введіть число від {min} до {max}.',
+	choiceHint: 'Виберіть одну відповідь.',
+	multiHint: 'Виберіть до {max} відповідей.',
+	maxReached: 'Досягнуто ліміту вибору.',
+	detailLabel: 'Додайте коротке уточнення',
+	textPlaceholder: 'Введіть свою відповідь',
+	dropdownPlaceholder: 'Виберіть варіант',
+	currencyHint: 'Знайдіть валюту за кодом або назвою, потім введіть суму.',
+	currencyPlaceholder: 'Знайдіть валюту, наприклад USD',
+	currencyNoMatches: 'Відповідних валют не знайдено.',
+	currencyClear: 'Очистити валюту',
+	currencyAmountLabel: 'Сума',
+	currencyAmountPlaceholder: 'Сума',
+	textLength: 'Максимум {max} символів',
+	numericPlaceholder: 'Введіть число',
+	scaleHint: 'Виберіть значення від {min} до {max}.',
+	familiarityHint: 'Виберіть одну основну відповідь. Додаткове уточнення необов’язкове.',
+	familiarityNeverHeard: 'Ніколи про це не чув(-ла)',
+	familiarityHeard: 'Чув(-ла) про це',
+	familiarityUsed: 'Використовував(-ла) це',
+	familiarityNotInterested: 'Не цікавить',
+	familiarityInterested: 'Цікавить',
+	familiarityPositive: 'Позитивний досвід',
+	familiarityNegative: 'Негативний досвід',
+	leftScaleLabel: 'Зовсім ні',
+	rightScaleLabel: 'Дуже сильно',
+	progressLabel: 'Виконання опитування',
+	questionPosition: 'Позиція в переліку запитань',
+	categoryPosition: 'Категорія {current} з {total}',
+	categoryProgress: '{done} з {total} запитань',
+	sectionProgress: '{done} з {total} запитань завершено',
+	questionCount: '{count} запитань',
+	branchLabel: 'Показано на основі попередньої відповіді',
+	directionsLabel: 'Інформація',
+	noResponse: 'Відповідь не записано',
+	answerLabel: 'Ваша відповідь',
+	resultSaved: 'Надіслано до сервісу опитувань',
+	startOver: 'Почати спочатку',
+	confirmationLabel: 'Підтвердження надсилання',
+	submissionFailure: 'Не вдалося надіслати відповідь. Перевірте з’єднання й спробуйте ще раз.',
+	submissionAlreadyRecorded: 'Відповідь на це опитування вже записано для вашого облікового запису.',
+	submissionAlreadyRecordedStatus: 'Вже записано',
+	viewSavedResponse: 'Переглянути збережену відповідь',
+	mainLandmark: 'Вміст опитування',
+	progressNav: 'Категорії опитування',
+	questionListLabel: 'Запитання опитування',
+	reviewSectionLabel: 'Розділ відповідей опитування'
+} as const;
+
+export const surveyQuestions: SurveyQuestion[] = [
+	{
+		id: 'context-intro', category: 'Context', type: 'directions',
+		prompt: 'Почнімо з контексту вашої роботи.',
+		description: 'Правильних чи неправильних відповідей немає. Відповідайте з огляду на свою поточну роль і системи, які ви знаєте найкраще.', page: 0
+	},
+	{
+		id: 'role', category: 'Context', type: 'shortText',
+		prompt: 'Що найкраще описує вашу поточну роль?',
+		description: 'Використайте назву посади або обов’язок, якому приділяєте найбільше часу.', required: true, maxLength: 80, page: 0
+	},
+	{
+		id: 'years', category: 'Context', type: 'numeric',
+		prompt: 'Скільки років ви працюєте у сфері програмного забезпечення або технологій?', required: true, min: 0, max: 60, page: 0
+	},
+	{
+		id: 'organization-size', category: 'Context', type: 'single',
+		prompt: 'Приблизно скільки людей працює у вашій організації?', required: false,
+		options: [
+			{ id: 'under-100', label: 'Менше ніж 100' }, { id: '100-999', label: 'Від 100 до 999' },
+			{ id: '1000-plus', label: '1 000 або більше' }, { id: 'prefer-not', label: 'Не хочу відповідати', anchor: true }
+		], page: 0
+	},
+	{
+		id: 'ownership', category: 'Practice', type: 'single',
+		prompt: 'Як зазвичай організовано відповідальність за архітектуру?', required: true,
+		options: [
+			{ id: 'central', label: 'Центральна архітектурна група' }, { id: 'embedded', label: 'Вбудована в продуктові команди або команди постачання' },
+			{ id: 'hybrid', label: 'Поєднання центральних і вбудованих ролей' }
+		], page: 1
+	},
+	{
+		id: 'hybrid-challenge', category: 'Practice', type: 'shortText',
+		prompt: 'Яка головна складність координації цих ролей?',
+		description: 'Це додаткове запитання з’являється лише після вибору поєднання центральних і вбудованих ролей.', required: true, maxLength: 160,
+		showWhen: { questionId: 'ownership', optionId: 'hybrid' }, page: 1
+	},
+	{
+		id: 'practices', category: 'Practice', type: 'multi',
+		prompt: 'Які практики є частиною вашої звичайної роботи?',
+		description: 'Виберіть до трьох. «Жодна з них» не можна поєднувати з іншою відповіддю.', required: false, max: 3,
+		options: [
+			{ id: 'decisions', label: 'Запис важливих рішень' }, { id: 'quality', label: 'Атрибути якості та аналіз компромісів' },
+			{ id: 'reviews', label: 'Архітектурні огляди або дизайн-клініки' }, { id: 'evolution', label: 'Цілеспрямований розвиток архітектури' },
+			{ id: 'other', label: 'Інша практика', hasDetail: true }, { id: 'none', label: 'Жодна з них', exclusive: true, anchor: true }
+		], page: 1
+	},
+	{
+		id: 'decision-confidence', category: 'Practice', type: 'scale',
+		prompt: 'Наскільки ви впевнені, що важливі архітектурні рішення зрозумілі людям, яких вони стосуються?', required: true, min: 1, max: 5,
+		minLabel: 'Зовсім не впевнений(-а)', maxLabel: 'Цілком упевнений(-а)', page: 1
+	},
+	{
+		id: 'familiarity', category: 'Outlook', type: 'familiarity',
+		prompt: 'Наскільки ви знайомі із записами архітектурних рішень (ADR)?',
+		description: 'Запис рішення фіксує контекст і обґрунтування важливого технічного вибору.', required: true, page: 2
+	},
+	{
+		id: 'future-reflection', category: 'Outlook', type: 'essay',
+		prompt: 'Яка зміна найбільше покращила б спосіб ухвалення архітектурних рішень у вашій організації?',
+		description: 'Поділіться конкретним спостереженням або пропустіть цю необов’язкову відповідь.', required: false, maxLength: 1000, page: 2
+	}
+];
+
+export const adminUi = {
+	pageTitle: 'Адміністративний робочий простір', productName: 'State of Software Architecture', administratorFallback: 'Адміністратор',
+	databaseConnected: 'Підключено до бази даних', savedToDatabase: 'Зміни збережено в базі даних', savingToDatabase: 'Збереження в базі даних…', saving: 'Збереження…', working: 'Опрацювання…', publishing: 'Публікування…', importing: 'Імпорт…', removing: 'Видалення…', resultsStatus: 'Надсилань ще немає', workspaceLabel: 'Адміністрування',
+	navOverview: 'Огляд', navUsers: 'Користувачі й доступ', navQuestions: 'Рушій запитань', navCategories: 'Категорії', navAnswers: 'Центральні відповіді', navResults: 'Результати й експорт',
+	overviewTitle: 'Операції опитування', overviewDescription: 'Стан конфігурації та збирання даних для поточної чернетки опитування.', usersTitle: 'Користувачі й доступ', usersDescription: 'Переглядайте демонстраційні облікові записи та призначення ролей.', questionsTitle: 'Рушій запитань', questionsDescription: 'Редагуйте, перевіряйте й упорядковуйте конфігурацію запитань.', categoriesTitle: 'Категорії', categoriesDescription: 'Керуйте збереженими категоріями запитань та їхнім порядком відображення.', answersTitle: 'Центральне сховище відповідей', answersDescription: 'Керуйте повторно використовуваними текстами відповідей і перевіряйте використання запитань.', resultsTitle: 'Результати й експорт', resultsDescription: 'Дані надсилань з’являться тут після отримання відповідей учасників.',
+	search: 'Пошук', searchQuestions: 'Пошук запитань', searchUsers: 'Пошук за іменем або електронною поштою', searchAnswers: 'Пошук центральних відповідей', allCategories: 'Усі категорії', uncategorized: 'Без категорії', answerLock: 'Блокування відповідей', locked: 'Заблоковано', unlocked: 'Розблоковано', lockOn: 'Заблокувати конфігурацію', lockOff: 'Розблокувати конфігурацію', lockWarning: 'Конфігурацію, що впливає на відповіді, заблоковано. Розблокуйте її перед редагуванням, упорядкуванням, імпортом або публікуванням.', responsesMetric: 'Фінальні надсилання', questionMetric: 'Налаштовані запитання', accountMetric: 'Облікові записи', draftMetric: 'Зміни чернетки',
+	connectionTitle: 'Підключення під час роботи', connectionStatus: 'Підключено', connectionDetails: 'Вхід використовує налаштованого постачальника OAuth, а конфігурація, облікові записи й надсилання зберігаються в MongoDB.', activityTitle: 'Остання активність', noActivity: 'Адміністративну активність ще не записано.', quickActions: 'Дії робочого простору', openQuestions: 'Переглянути запитання', openUsers: 'Керувати користувачами', openResults: 'Переглянути результати', usersSearchEmpty: 'Відповідних демонстраційних облікових записів не знайдено.', userName: 'Обліковий запис', userRole: 'Роль', userState: 'Доступ', userStatusActive: 'Активний', userStatusDisabled: 'Вимкнений', roleParticipant: 'Учасник', roleAdmin: 'Адміністратор', demoAccounts: 'Демонстраційні записи використовують зарезервовані адреси .invalid.',
+	questionList: 'Список', questionFlow: 'Потік', newQuestion: 'Нове запитання', addSampleQuestions: 'Додати приклади запитань', exportQuestionsCsv: 'Експортувати CSV', importCsv: 'Імпортувати CSV', importHelp: 'Стовпці CSV: id, category, type, prompt, required, options, max. Розділяйте назви варіантів символом |; максимальна кількість для множинного вибору має бути додатним цілим числом.', importSuccess: 'CSV перевірено й застосовано.', importFailure: 'Імпорт відхилено. Виправте кожен вказаний рядок і повторіть спробу; часткових змін не застосовано.', saveFailure: 'Не вдалося зберегти зміни до бази даних. Спробуйте ще раз.', validate: 'Перевірити чернетку', publish: 'Опублікувати конфігурацію запитань', surveyLifecycle: 'Життєвий цикл опитування', surveyPublicationTitle: 'Доступність для учасників', surveyPublicationDescription: 'Неопубліковані опитування залишаються закритими для учасників. Перегляньте чернетку приватно або опублікуйте перевірену конфігурацію запитань, щоб опитування стало доступним.', expectedLaunchDate: 'Очікувана дата запуску', previewSurvey: 'Переглянути чернетку', publishSurvey: 'Опублікувати опитування', publishSurveyUpdates: 'Опублікувати оновлення опитування', surveyPublished: 'Опубліковано', surveyUnpublished: 'Не опубліковано', surveyClosed: 'Закрито', surveyReopened: 'Участь в опитуванні знову відкрита.', surveyStatusFailure: 'Не вдалося змінити статус участі в опитуванні. Спробуйте ще раз.', closeSurvey: 'Закрити участь', reopenSurvey: 'Відкрити участь знову', publicationLive: 'Опубліковане', publicationNew: 'Нове', publicationChanged: 'Змінене', publicationRemoving: 'Видаляється', publicationDraft: 'Чернетка', publicationRetired: 'Вилучене', publicationLiveHint: 'Збігається з тим, що бачать учасники опитування.', publicationNewHint: 'Ще не в опублікованому опитуванні. Опублікуйте оновлення, щоб додати його.', publicationChangedHint: 'Відрізняється від опублікованого опитування в полях: {fields}. Учасники й далі бачать попередню версію.', publicationRemovingHint: 'Вилучене, але учасники можуть бачити його, доки ви не опублікуєте оновлення.', publicationDraftHint: 'Опитування не опубліковано, тому поки нічого не доступно.', publicationRetiredHint: 'Вилучене й відсутнє в опублікованому опитуванні.',
+	publicationFieldCategory: 'категорія', publicationFieldType: 'тип', publicationFieldPrompt: 'текст запитання', publicationFieldDescription: 'опис', publicationFieldRequired: 'обов’язковість', publicationFieldSkippable: 'можна пропустити', publicationFieldOptions: 'варіанти', publicationFieldMin: 'мінімум', publicationFieldMax: 'максимум', publicationFieldMinLabel: 'мітка мінімуму', publicationFieldMaxLabel: 'мітка максимуму', publicationFieldMaxLength: 'максимальна довжина', publicationFieldNumericOnly: 'лише числове', publicationFieldShowWhen: 'правило показу', publicationFieldSkipWhen: 'правило пропуску', publicationFieldOrder: 'порядок', publicationFilterAll: 'Усі стани публікації', publicationFilterPending: 'Неопубліковані зміни', publicationBannerDraft: 'Опитування не опубліковано. Усі наведені нижче запитання є чернетками, і учасники їх не бачать.', publicationBannerClean: 'Опубліковане опитування відповідає цій конфігурації. Нічого публікувати не потрібно.', publicationBannerPending: '{count} неопублікованих {noun} — учасники не бачать їх, доки ви не опублікуєте оновлення.', publicationNoun: 'Неопубліковані', publicationNounSingular: 'зміна', publicationNounPlural: 'зміни', publicationBreakdown: '{live} опублікованих · {new} нових · {changed} змінених · {removing} вилучених', publishPending: 'Опублікувати {count} {noun}', publishNothing: 'Нічого публікувати', publishFirst: 'Опублікувати опитування',
+	questionId: 'ID елемента', questionText: 'Текст запитання', questionType: 'Тип запитання', questionCategory: 'Категорія', uncategorizedCategory: 'Без категорії', categoryName: 'Назва категорії', categoryOrder: 'Порядок відображення', categoryQuestionCount: 'Запитання', categorySkippable: 'Можна пропустити', categoryNamePlaceholder: 'Створіть категорію', createCategory: 'Створити категорію', renameCategory: 'Зберегти назву', deleteCategory: 'Видалити категорію', categoryNameRequired: 'Введіть назву категорії.', categoryCreated: 'Категорію створено.', categoryUpdated: 'Категорію оновлено.', categoryDeleted: 'Категорію видалено.', categorySaveFailure: 'Не вдалося зберегти зміни категорії. Спробуйте ще раз.', categoryProtected: 'Зарезервовані категорії не можна змінювати або видаляти.', categoryReserved: 'ЗАРЕЗЕРВОВАНО', categoryHiddenFromParticipants: 'Приховано від учасників', categoryUncategorizedHint: 'Резерв для непризначених запитань', categoryRetiredHint: 'Автоматично зберігає вилучені запитання', categoryInUse: 'Категорії із запитаннями не можна видаляти.', categoryInPublishedSurvey: 'Опубліковане опитування все ще містить запитання цієї категорії. Опублікуйте оновлення, щоб оновити його, а потім видаліть категорію.', categoryEmpty: 'Категорій ще не створено.', questionRequired: 'Обов’язковий елемент', questionDescription: 'Інформаційний текст', questionOptions: 'Варіанти відповідей', questionOptionsHelp: 'Один варіант у кожному рядку. ID залишаються незмінними після створення.', reuseAnswer: 'Повторно використати центральну відповідь', customAnswer: 'Власна відповідь на запитання', createCentralAnswer: 'Створити й призначити центральну відповідь', required: 'Обов’язково', questionMin: 'Мінімум', questionMax: 'Максимум', questionMaxSelections: 'Максимальна кількість виборів', questionMaxLength: 'Обмеження кількості символів', questionRule: 'Умовне правило', addRule: 'Додати правило', ruleEffect: 'Дія правила', ruleDisplay: 'Показувати, коли умови виконано', ruleSkip: 'Пропускати, коли умови виконано', ruleMatch: 'Блоки збігів', ruleBlockMatch: 'Умови збігу', ruleAll: 'Усі', ruleAny: 'Будь-яка', ruleQuestion: 'Керівне запитання', ruleOperator: 'Умова', ruleSelected: 'Вибрано', ruleNotSelected: 'Не вибрано', ruleCountAtLeast: 'Вибрано щонайменше стільки', ruleCountAtMost: 'Вибрано щонайбільше стільки', ruleCountEquals: 'Вибрано рівно стільки', ruleOption: 'Варіант', ruleCount: 'Кількість', addRuleCondition: 'Додати умову', removeRule: 'Видалити умову', addRuleBlock: 'Додати блок', removeRuleBlock: 'Видалити блок', noRule: 'Немає правила', moveUp: 'Перемістити запитання вгору', moveDown: 'Перемістити запитання вниз', editQuestion: 'Редагувати запитання', duplicateQuestion: 'Дублювати запитання', retireQuestion: 'Вилучити запитання', restoreQuestion: 'Відновити запитання', questionDraft: 'Чернетка', questionPublished: 'Опубліковано', questionRetired: 'Вилучено', noQuestions: 'Жодне запитання не відповідає пошуку.', flowStart: 'Початок опитування', optionalLink: 'Необов’язковий елемент', branchLink: 'Умовна гілка', branchConflict: 'Ця дія розмістить умовне запитання перед коренем його гілки.', lockedMessage: 'Конфігурацію заблоковано. Зміну не застосовано.', questionSaved: 'Зберегти чернетку', validationPassed: 'Усі активні запитання коректні.', validationFailed: 'Виправте позначену конфігурацію запитань перед публікуванням.', validationIssueHint: 'Виберіть проблему, щоб відкрити відповідне запитання й виправити конфігурацію.', validationIssueAction: 'Відкрити запитання', centralAnswer: 'Текст відповіді', answerUsage: 'Використовується в', answerState: 'Стан', addAnswer: 'Додати центральну відповідь', answerPlaceholder: 'Введіть текст відповіді для повторного використання', answerRetired: 'Вилучено', answerActive: 'Активна', retireAnswer: 'Вилучити відповідь', restoreAnswer: 'Відновити відповідь', noAnswers: 'Відповідних центральних відповідей не знайдено.', noResponseData: 'Надсилань ще не записано.', noResultsTitle: 'Результати ще недоступні', noResultsBody: 'Дані відповідей відображатимуться тут після збирання надсилань і публікування затвердженого узагальнення.', collectionContext: 'Контекст збирання', collectionState: 'Немає активного збирання', exportCsv: 'Завантажити CSV відповідей', exportExcel: 'Завантажити звіт Excel', exportDisabled: 'Експорт поки недоступний.', closeEditor: 'Закрити редактор', unsupportedType: 'Непідтримуваний тип запитання', importRows: 'Додано', importUpdated: 'Оновлено', validationErrors: 'Проблеми конфігурації', removeOption: 'Видалити варіант', addOption: 'Додати варіант', optionDetail: 'Текстове поле', optionDetailHelp: 'Показувати текстове поле, коли учасник вибирає цей варіант, наприклад «Інше». Лише один варіант на запитання може збирати текст.', typeDirections: 'Інструкції', typeScale: 'Шкала', typeMulti: 'Множинний вибір', typeSingle: 'Одиничний вибір', typeEssay: 'Розгорнута відповідь', typeShortText: 'Короткий текст', typeNumeric: 'Числове', typeFamiliarity: 'Обізнаність', typeDropdown: 'Розкривний список', typeCurrency: 'Валюта (ISO 4217)', inviteEmailsLabel: 'Електронні адреси для запрошень', inviteEmailsDescription: 'Введіть адреси через кому або з нового рядка для запрошень на попередній перегляд чернетки.', inviteEmailsRequired: 'Введіть принаймні одну електронну адресу.', inviteEmailsInvalid: 'Введіть дійсні електронні адреси перед створенням запрошень.', inviteExpiryLabel: 'Термін дії запрошення', inviteGenerate: 'Створити й надіслати запрошення на попередній перегляд', inviteGenerating: 'Створення запрошень на попередній перегляд…', inviteGeneratedSummary: 'Створено запрошень на попередній перегляд: {count}.', inviteResultsTitle: 'Створені запрошення на попередній перегляд', inviteExpiresAt: 'Завершення дії', inviteStatusSent: 'надіслано', inviteStatusFailed: 'помилка', inviteStatusUnavailable: 'недоступно', inviteCopy: 'Копіювати посилання запрошення', inviteCopied: 'Посилання запрошення скопійовано.', inviteCopyFailure: 'Не вдалося скопіювати посилання запрошення. Використайте видиму URL-адресу.', inviteDeliveryFailure: 'Не вдалося надіслати запрошення на попередній перегляд.'
+} as const;
+
+export const homeUi = {
+	pageTitle: 'State of Software Architecture Survey',
+	pageDescription: 'Дізнайтеся про людей, практики й системи, що формують програмну архітектуру.',
+	globalSurvey: 'Глобальне опитування 2026',
+	heroTitleLine1: 'STATE OF',
+	heroTitleLine2: 'SOFTWARE',
+	heroTitleLine3: 'ARCHITECTURE',
+	heroSummary: 'Глобальний погляд на те, як архітектурні рішення ухвалюють, масштабують і розуміють сучасні команди розробки.',
+	takeSurvey: 'Пройти опитування',
+	learnMore: 'Дізнатися більше про опитування',
+	surveyStatus: 'Статус опитування',
+	statusClosed: 'ЗАКРИТО',
+	statusOpeningSoon: 'НЕЗАБАРОМ ВІДКРИЄТЬСЯ',
+	statusOpen: 'ВІДКРИТО',
+	statusUnavailable: 'СТАТУС НЕДОСТУПНИЙ',
+	supportedBy: 'За підтримки',
+	icePanelSponsorship: 'Підтримка Icepanel',
+	researchEyebrow: 'Дослідження',
+	researchTitleLead: 'За діаграмами.',
+	researchTitleAccent: 'Усередині рішень.',
+	researchSummaryOne: 'Програмна архітектура — це більше, ніж карта технологій. Це спільна практика ухвалення важливих рішень в умовах невизначеності.',
+	researchSummaryTwo: 'Це дослідження показує, як практики визначають архітектуру, вимірюють вплив, працюють на межі команд і адаптуються в міру розвитку систем.',
+	readMethodology: 'Прочитати методологію',
+	addExperience: 'Додайте свій досвід',
+	ctaTitleLead: 'Допоможіть визначити,',
+	ctaTitleAccent: 'що буде далі.',
+	ctaSummary: 'Ваш досвід допомагає сформувати чіткіше й корисніше уявлення про програмну архітектуру в усьому світі.',
+	beginSurvey: 'Почати опитування'
+} as const;
+
+export const commonUi = {
+	home: 'Головна',
+	about: 'Про проєкт',
+	contact: 'Контакти',
+	takeSurvey: 'Пройти опитування',
+	skipToMain: 'Перейти до основного вмісту',
+	primaryNavigation: 'Основна навігація',
+	toggleNavigation: 'Перемкнути навігацію',
+	brandName: 'State of Software Architecture',
+	brandHomeLabel: 'Головна State of Software Architecture',
+	surveyPortal: 'Портал опитування',
+	administration: 'Адміністрування',
+	teamManagement: 'Керування командою',
+	signIn: 'Увійти',
+	signOut: 'Вийти',
+	profile: 'Профіль',
+	language: 'Мова',
+	privacyChoices: 'Налаштування конфіденційності',
+	privacyDescription: 'Допоможіть нам покращити State of Software Architecture за допомогою анонімних показників використання.',
+	allowAnalytics: 'Дозволити аналітику',
+	decline: 'Відхилити',
+	privacySettings: 'Налаштування приватності'
+} as const;

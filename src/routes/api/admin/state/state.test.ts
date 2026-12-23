@@ -86,8 +86,9 @@ function adminState(overrides: Record<string, unknown> = {}) {
 	};
 }
 
-async function save(state: Record<string, unknown>) {
-	return PUT({ request: new Request('http://localhost/api/admin/state', { method: 'PUT', body: JSON.stringify(state) }) } as Parameters<typeof PUT>[0]);
+async function save(state: Record<string, unknown>, locale?: string) {
+	const cookies = locale ? { get: () => locale } : undefined;
+	return PUT({ request: new Request('http://localhost/api/admin/state', { method: 'PUT', body: JSON.stringify(state) }), cookies } as unknown as Parameters<typeof PUT>[0]);
 }
 
 describe('PUT /api/admin/state persistence', () => {
@@ -122,6 +123,38 @@ describe('PUT /api/admin/state persistence', () => {
 		expect(saved.find((document) => document.id === 'q-1')).toMatchObject({ page: 1 });
 		expect(saved.find((document) => document.id === 'q-2')).toMatchObject({ page: 2 });
 		expect(saved.find((document) => document.id === 'q-3')).toMatchObject({ page: 1 });
+	});
+
+	it('preserves other localized values when saving a selected locale', async () => {
+		documents.set('questions', [{
+			surveyId: 'main-survey',
+			id: 'q-localized',
+			category: 'Roles',
+			categoryId: 'roles-category',
+			type: 'shortText',
+			prompt: { EN: 'Role?', es: '¿Rol?' },
+			description: { EN: 'Pick one', es: 'Elige uno' },
+			options: [{ id: 'o1', label: { EN: 'Architect', es: 'Arquitecto' } }],
+			status: 'draft'
+		}]);
+		documents.set('centralAnswers', [{ id: 'a1', text: { EN: 'Yes', es: 'Sí' }, active: true, usedByQuestionIds: ['q-localized'] }]);
+
+		const response = await save(adminState({
+			questions: [{
+				id: 'q-localized', category: 'Roles', categoryId: 'roles-category', type: 'shortText',
+				prompt: '¿Rol actualizado?', description: 'Elige uno actualizado',
+				options: [{ id: 'o1', label: 'Arquitecto actualizado' }], status: 'draft'
+			}],
+			answers: [{ id: 'a1', text: 'Sí actualizado', active: true, usedBy: ['q-localized'] }]
+		}), 'es');
+
+		expect(response.status).toBe(200);
+		expect(documents.get('questions')?.[0]).toMatchObject({
+			prompt: { EN: 'Role?', es: '¿Rol actualizado?' },
+			description: { EN: 'Pick one', es: 'Elige uno actualizado' },
+			options: [{ label: { EN: 'Architect', es: 'Arquitecto actualizado' } }]
+		});
+		expect(documents.get('centralAnswers')?.[0]).toMatchObject({ text: { EN: 'Yes', es: 'Sí actualizado' } });
 	});
 
 	it('automatically moves retired questions into Retired and restores active questions out of it', async () => {

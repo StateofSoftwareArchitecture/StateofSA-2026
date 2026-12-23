@@ -4,8 +4,9 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { Check } from '@lucide/svelte';
 	import BusyIcon from '../../lib/components/BusyIcon.svelte';
-	import { surveyUi as t } from '../../lib/locales/en';
 	import type { PageProps } from './$types';
+	import { getLocaleContext } from '../../lib/locales/context.svelte';
+	import { translationsFor } from '../../lib/locales';
 	import CurrencySelect from '../../lib/components/CurrencySelect.svelte';
 	import { currencyAmountMaxLength } from '../../lib/survey/currencies';
 	import {
@@ -28,7 +29,14 @@
 	import { surveyCompletion, surveyStart } from '../../lib/analytics';
 
 	const participantLoginPath = '/login?redirectTo=/survey';
-	const familiarityOptions = getFamiliarityOptions({
+
+	let { data }: PageProps = $props();
+	const initialSurveyData = untrack(() => data);
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const translations = $derived(translationsFor(localeContext.locale));
+	const t = $derived(translations.surveyUi);
+	const commonUi = $derived(translations.commonUi);
+	const familiarityOptions = $derived(getFamiliarityOptions({
 		neverHeard: t.familiarityNeverHeard,
 		heard: t.familiarityHeard,
 		used: t.familiarityUsed,
@@ -36,10 +44,7 @@
 		interested: t.familiarityInterested,
 		positive: t.familiarityPositive,
 		negative: t.familiarityNegative
-	});
-
-	let { data }: PageProps = $props();
-	const initialSurveyData = untrack(() => data);
+	}));
 
 	type Stage = 'intro' | 'survey' | 'review' | 'complete';
 	type SurveySection = { id: string; categoryKey: string; title: string; total: number };
@@ -60,6 +65,15 @@
 	let submitting = $state(false);
 	let scrollProgress = $state(0);
 	let questionList = $state<HTMLElement | null>(null);
+	let loadedLocale = $state(initialSurveyData.locale);
+
+	$effect(() => {
+		if (data.locale === loadedLocale) return;
+		loadedLocale = data.locale;
+		routeMode = data.routeMode;
+		expectedLaunchDate = data.expectedLaunchDate;
+		activeQuestions = data.questions;
+	});
 
 	const visibleQuestions = $derived(getVisibleQuestions(activeQuestions, answers));
 	const currentSection = $derived(activeSections[currentPage]);
@@ -141,7 +155,7 @@
 		const date = new Date(`${expectedLaunchDate}T12:00:00`);
 		return Number.isNaN(date.getTime())
 			? t.launchDateNotAnnounced
-			: new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
+			: new Intl.DateTimeFormat(localeContext.locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
 	}
 
 	function scaleValues(question: SurveyQuestion): number[] {
@@ -470,7 +484,7 @@
 
 <section class="survey-shell" aria-label={t.mainLandmark}>
 	<div class="survey-topline">
-		<a class="survey-back-link" href="/">← <span>Home</span></a>
+		<a class="survey-back-link" href="/">← <span>{commonUi.home}</span></a>
 		<div class="survey-product-label"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>{t.brand}</div>
 		<span class="demo-chip">{routeMode === 'preview' ? t.draftPreviewLabel : t.participantLabel}</span>
 	</div>
@@ -629,7 +643,7 @@
 							{:else if question.type === 'currency'}
 								<p class="control-hint">{t.currencyHint}</p>
 								<div class="currency-row">
-									<CurrencySelect id={`${question.id}-currency`} value={String(answers[question.id]?.value ?? '')} labels={{ placeholder: t.currencyPlaceholder, noMatches: t.currencyNoMatches, clear: t.currencyClear }} onselect={(code) => changeCurrency(question, { code })} />
+									<CurrencySelect id={`${question.id}-currency`} value={String(answers[question.id]?.value ?? '')} locale={localeContext.locale} labels={{ placeholder: t.currencyPlaceholder, noMatches: t.currencyNoMatches, clear: t.currencyClear }} onselect={(code) => changeCurrency(question, { code })} />
 									<label class="sr-only" for={`${question.id}-amount`}>{t.currencyAmountLabel}</label>
 									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
 								</div>
@@ -660,7 +674,7 @@
 		</div>
 	{:else if stage === 'review'}
 		<section class="review-screen" aria-labelledby="review-title">
-			<p class="eyebrow">Final check</p>
+			<p class="eyebrow">{t.reviewEyebrow}</p>
 			<h1 id="review-title">{t.reviewTitle}</h1>
 			<p class="review-intro">{routeMode === 'preview' ? t.previewReviewSummary : t.reviewSummary}</p>
 		{#if routeMode === 'participant' && !data.isAuthenticated}
@@ -688,7 +702,7 @@
 			{#if !alreadySubmitted}<div class="completion-id"><span>{t.participantId}</span><strong>{participantId}</strong></div>{/if}
 			<div class="completion-id"><span>{t.responseStatus}</span><strong>{alreadySubmitted ? t.submissionAlreadyRecordedStatus : t.resultSaved}</strong></div>
 			{#if alreadySubmitted && existingSubmissionId}<a class="text-action" href={`/profile/results/${encodeURIComponent(existingSubmissionId)}`}>{t.viewSavedResponse}</a>{/if}
-			<div class="completion-actions"><a class="button secondary" href="/">Return home</a><button class="quiet-button" type="button" onclick={resetSurvey}>{t.startOver}</button></div>
+			<div class="completion-actions"><a class="button secondary" href="/">{t.returnToPublicSite}</a><button class="quiet-button" type="button" onclick={resetSurvey}>{t.startOver}</button></div>
 		</section>
 	{/if}
 	{/if}
