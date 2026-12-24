@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { initializeDemoAccounts, isLocalDemoRequest, seedDemoAccounts } from './demo-auth';
 
-const environment = vi.hoisted(() => ({ dev: true }));
-vi.mock('$app/env', () => ({ get dev() { return environment.dev; } }));
-
 afterEach(() => {
 	vi.unstubAllEnvs();
-	environment.dev = true;
 });
 
 function database() {
@@ -25,14 +21,14 @@ describe('seedDemoAccounts', () => {
 		expect(fake.collection).not.toHaveBeenCalled();
 	});
 
-	it('seeds demo accounts in a production container when explicitly enabled', async () => {
+	it('does not seed privileged demo accounts in a production runtime', async () => {
 		vi.stubEnv('DEMO_AUTH', 'true');
-		environment.dev = false;
+		vi.stubEnv('NODE_ENV', 'production');
 		const fake = database();
 
 		await seedDemoAccounts(fake.database);
 
-		expect(fake.updateOne).toHaveBeenCalledTimes(2);
+		expect(fake.collection).not.toHaveBeenCalled();
 	});
 
 	it('upserts deterministic staff and participant demo accounts when enabled', async () => {
@@ -57,13 +53,20 @@ describe('seedDemoAccounts', () => {
 	});
 
 	describe('local demo requests', () => {
-		it('requires a local hostname and a loopback client', () => {
+		it('allows the local container runtime but requires a local hostname and loopback client', () => {
 			vi.stubEnv('DEMO_AUTH', 'true');
+			vi.stubEnv('DEMO_AUTH_CONTAINER', 'false');
 			const localhost = new URL('http://localhost:5173');
 			expect(isLocalDemoRequest(localhost, () => '127.0.0.1')).toBe(true);
-			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(true);
+			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(false);
 			expect(isLocalDemoRequest(localhost, () => '203.0.113.1')).toBe(false);
 			expect(isLocalDemoRequest(new URL('http://example.com'), () => '127.0.0.1')).toBe(false);
+		});
+
+		it('allows the Podman bridge client when container mode is explicitly enabled', () => {
+			vi.stubEnv('DEMO_AUTH', 'true');
+			vi.stubEnv('DEMO_AUTH_CONTAINER', 'true');
+			expect(isLocalDemoRequest(new URL('http://127.0.0.1'), () => '10.89.0.1')).toBe(true);
 		});
 
 		it('allows explicitly enabled demo auth when NODE_ENV is production', () => {
