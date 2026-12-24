@@ -538,6 +538,7 @@
 				<span class="sr-only" aria-live="polite">{t.questionPosition}: {Math.round(scrollProgress)}%</span>
 			</aside>
 			<div class="question-column">
+				{#if routeMode === 'participant' && currentPage === 0}<p class="prototype-notice question-language-notice" role="note">{t.questionsLanguageNotice}</p>{/if}
 				<div class="section-intro">
 					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
 					<h1>{currentSection?.title ?? ''}</h1>
