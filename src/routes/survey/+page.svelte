@@ -551,6 +551,7 @@
 			<div class="question-column">
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<form novalidate onsubmit={handleSurveySubmit} onkeydown={handleSurveyKeydown}>
+					{#if routeMode === 'participant' && currentPage === 0}<p class="prototype-notice question-language-notice" role="note">{t.questionsLanguageNotice}</p>{/if}
 					<div class="section-intro">
 					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
 					<h1>{currentSection?.title ?? ''}</h1>
