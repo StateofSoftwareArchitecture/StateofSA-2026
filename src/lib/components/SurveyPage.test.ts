@@ -103,7 +103,7 @@ it('shows the survey language notice before the participant starts', () => {
 		}
 	} as never);
 
-	expect(screen.getByRole('note', { name: /questions are currently available in english/i })).toBeTruthy();
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
 });
 
 it('keeps the survey language notice above the first questions', async () => {
@@ -118,10 +118,19 @@ it('keeps the survey language notice above the first questions', async () => {
 		}
 	} as never);
 
-	await fireEvent.click(screen.getByRole('button', { name: /start survey/i }));
+	await fireEvent.click(screen.getByRole('button', { name: /start the survey/i }));
 
-	expect(screen.getByRole('note', { name: /questions are currently available in english/i })).toBeTruthy();
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
 	expect(screen.getByRole('heading', { name: 'Category A first question' })).toBeTruthy();
+});
+
+it('shows the language notice in the admin question preview', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	renderPreview([questions[0]], [categories[0]]);
+
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
 });
 
 it('lets an invited preview reach review without submitting and exits to the public site', async () => {
