@@ -69,10 +69,10 @@ describe('seedDemoAccounts', () => {
 			expect(isLocalDemoRequest(new URL('http://127.0.0.1'), () => '10.89.0.1')).toBe(true);
 		});
 
-		it('allows explicitly enabled demo auth when NODE_ENV is production', () => {
+		it('disables demo auth when NODE_ENV is production', () => {
 			vi.stubEnv('DEMO_AUTH', 'true');
 			vi.stubEnv('NODE_ENV', 'production');
-			expect(isLocalDemoRequest(new URL('http://localhost'), () => '127.0.0.1')).toBe(true);
+			expect(isLocalDemoRequest(new URL('http://localhost'), () => '127.0.0.1')).toBe(false);
 		});
 	});
 
