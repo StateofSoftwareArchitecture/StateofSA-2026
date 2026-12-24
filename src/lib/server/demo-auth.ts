@@ -18,10 +18,11 @@ export function isDemoAuthEnabled(): boolean {
 }
 
 export function isLocalDemoRequest(url: URL, getClientAddress: () => string): boolean {
+	if (!isDemoAuthEnabled()) return false;
 	const localHostname = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 	const loopbackClient = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress());
 	const containerClient = process.env.DEMO_AUTH_CONTAINER === 'true';
-	return isDemoAuthEnabled() && localHostname && (loopbackClient || containerClient);
+	return localHostname && (loopbackClient || containerClient);
 }
 
 export function isDemoAccount(id: string): boolean {
