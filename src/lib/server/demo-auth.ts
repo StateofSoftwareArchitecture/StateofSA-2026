@@ -14,22 +14,16 @@ const demoAccounts: DemoAccount[] = [
 ];
 
 export function isDemoAuthEnabled(): boolean {
-	return process.env['DEMO_AUTH'] === 'true';
-}
-
-function isLocalDemoClient(address: string): boolean {
-	const normalized = address.replace(/^::ffff:/, '');
-	if (['127.0.0.1', '::1'].includes(normalized)) return true;
-	if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) return true;
-
-	const private172 = normalized.match(/^172\.(\d{1,3})\./);
-	return private172 ? Number(private172[1]) >= 16 && Number(private172[1]) <= 31 : false;
+	return process.env.NODE_ENV !== 'production' && process.env.DEMO_AUTH === 'true';
 }
 
 export function isLocalDemoRequest(url: URL, getClientAddress: () => string): boolean {
-	return isDemoAuthEnabled()
-		&& ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-		&& isLocalDemoClient(getClientAddress());
+	if (!isDemoAuthEnabled()) return false;
+	const localHostname = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+	const loopbackClient = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress());
+	const containerClient = process.env.DEMO_AUTH_CONTAINER === 'true';
+	return localHostname && (loopbackClient || containerClient);
+}
 }
 
 export function isDemoAccount(id: string): boolean {
