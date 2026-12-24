@@ -4,6 +4,8 @@ services:
     restart: unless-stopped
     volumes:
       - stateofsa-mongo-data:/data/db
+    ports:
+      - "27017:27017"
     healthcheck:
       test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep -q 1"]
       interval: 5s
