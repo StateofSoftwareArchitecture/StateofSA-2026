@@ -47,7 +47,7 @@
 			<div class="demo-login">
 				<p class="eyebrow">Local demo access</p>
 				<a class="button secondary provider-button" href="/auth/demo/staff?redirectTo=%2Fadmin">Sign in as demo staff</a>
-				<a class="button secondary provider-button" href="/auth/demo/participant?redirectTo=%2Fprofile">Sign in as demo participant</a>
+				<a class="button secondary provider-button" href={`/auth/demo/participant?redirectTo=${encodeURIComponent(data.redirectTo)}`}>Sign in as demo participant</a>
 			</div>
 		{/if}
 
