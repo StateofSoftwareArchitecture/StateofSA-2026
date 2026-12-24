@@ -25,7 +25,7 @@ services:
       AUTH_BASE_URL: http://localhost:4177
       NODE_ENV: development
       DEMO_AUTH: "${DEMO_AUTH:-false}"
-      DEMO_AUTH_CONTAINER: "${DEMO_AUTH_CONTAINER:-false}"
+      DEMO_AUTH_CONTAINER: "${DEMO_AUTH_CONTAINER:-true}"
       PUBLIC_SENTRY_DSN: "${PUBLIC_SENTRY_DSN:-}"
       EMAIL_PROVIDER: "${EMAIL_PROVIDER:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
