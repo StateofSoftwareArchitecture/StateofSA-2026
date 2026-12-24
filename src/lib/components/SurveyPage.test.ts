@@ -92,6 +92,38 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+it('shows the survey language notice before the participant starts', () => {
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: true
+		}
+	} as never);
+
+	expect(screen.getByRole('note', { name: /questions are currently available in english/i })).toBeTruthy();
+});
+
+it('keeps the survey language notice above the first questions', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /start survey/i }));
+
+	expect(screen.getByRole('note', { name: /questions are currently available in english/i })).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'Category A first question' })).toBeTruthy();
+});
+
 it('lets an invited preview reach review without submitting and exits to the public site', async () => {
 	vi.stubGlobal('scrollTo', vi.fn());
 	const fetch = vi.fn();
