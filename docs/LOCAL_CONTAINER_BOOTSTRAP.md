@@ -36,7 +36,7 @@ Both `app` and `mongo` should report `healthy`. Open `http://127.0.0.1:4177/`.
 
 ### Demo accounts
 
-To enable local demo sign-in, set only `DEMO_AUTH=true` before starting the stack. Compose automatically enables the container bridge access required by the app; do not add a separate `DEMO_AUTH_CONTAINER` setting.
+To enable local demo sign-in, set `DEMO_AUTH=true` before starting the stack. This is the only demo-auth setting required.
 
 ```bash
 export DEMO_AUTH=true

@@ -53,20 +53,13 @@ describe('seedDemoAccounts', () => {
 	});
 
 	describe('local demo requests', () => {
-		it('allows the local container runtime but requires a local hostname and loopback client', () => {
+		it('allows local hostnames for both host and container clients with DEMO_AUTH alone', () => {
 			vi.stubEnv('DEMO_AUTH', 'true');
-			vi.stubEnv('DEMO_AUTH_CONTAINER', 'false');
 			const localhost = new URL('http://localhost:5173');
 			expect(isLocalDemoRequest(localhost, () => '127.0.0.1')).toBe(true);
-			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(false);
+			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(true);
 			expect(isLocalDemoRequest(localhost, () => '203.0.113.1')).toBe(false);
 			expect(isLocalDemoRequest(new URL('http://example.com'), () => '127.0.0.1')).toBe(false);
-		});
-
-		it('allows the Podman bridge client when container mode is explicitly enabled', () => {
-			vi.stubEnv('DEMO_AUTH', 'true');
-			vi.stubEnv('DEMO_AUTH_CONTAINER', 'true');
-			expect(isLocalDemoRequest(new URL('http://127.0.0.1'), () => '10.89.0.1')).toBe(true);
 		});
 
 		it('disables demo auth when NODE_ENV is production', () => {
