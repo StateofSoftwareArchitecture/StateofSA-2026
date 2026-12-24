@@ -1,4 +1,3 @@
-import { dev } from '$app/env';
 import type { Db } from 'mongodb';
 import { getDatabase } from './mongodb';
 
@@ -15,13 +14,14 @@ const demoAccounts: DemoAccount[] = [
 ];
 
 export function isDemoAuthEnabled(): boolean {
-	return dev && process.env.NODE_ENV !== 'production' && process.env.DEMO_AUTH === 'true';
+	return process.env.NODE_ENV !== 'production' && process.env.DEMO_AUTH === 'true';
 }
 
 export function isLocalDemoRequest(url: URL, getClientAddress: () => string): boolean {
-	return isDemoAuthEnabled()
-		&& ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-		&& ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress());
+	const localHostname = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+	const loopbackClient = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(getClientAddress());
+	const containerClient = process.env.DEMO_AUTH_CONTAINER === 'true';
+	return isDemoAuthEnabled() && localHostname && (loopbackClient || containerClient);
 }
 
 export function isDemoAccount(id: string): boolean {
