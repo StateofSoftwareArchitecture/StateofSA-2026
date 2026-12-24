@@ -24,7 +24,6 @@ export function isLocalDemoRequest(url: URL, getClientAddress: () => string): bo
 	const containerClient = process.env.DEMO_AUTH_CONTAINER === 'true';
 	return localHostname && (loopbackClient || containerClient);
 }
-}
 
 export function isDemoAccount(id: string): boolean {
 	return demoAccounts.some((account) => account.id === id);
