@@ -598,7 +598,7 @@
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
 											<span class="custom-radio"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">↗</span>
 										</label>
-										{#if option.hasDetail && answers[question.id]?.value === option.id}
+										{#if selectedOptionWithDetail(question)?.id === option.id}
 											{@render detailInput(question)}
 										{/if}
 									{/each}

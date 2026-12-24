@@ -227,6 +227,28 @@ it('keeps configured answer order and scale direction without randomization', as
 	expect(random).not.toHaveBeenCalled();
 });
 
+it('shows the detail input after selecting a radio option that requests customization', async () => {
+	renderPreview([
+		{
+			id: 'radio-detail',
+			category: 'Radio details',
+			type: 'single',
+			prompt: 'Choose a radio option',
+			required: true,
+			options: [
+				{ id: 'standard', label: 'Standard' },
+				{ id: 'custom', label: 'Custom', hasDetail: true }
+			]
+		}
+	], [{ id: 'radio-details', name: 'Radio details', skippable: false }]);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	expect(screen.queryByLabelText('Add a short detail')).toBeNull();
+
+	await fireEvent.click(screen.getByRole('radio', { name: 'Custom' }));
+	expect(screen.getByLabelText('Add a short detail')).toBeTruthy();
+});
+
 it('shows built-in familiarity choices and only the selected choice’s follow-ups', async () => {
 	renderPreview([
 		{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true }
