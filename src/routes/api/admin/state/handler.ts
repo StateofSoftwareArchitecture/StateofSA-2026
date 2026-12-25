@@ -1,6 +1,5 @@
 import type { RequestHandler } from './$types';
 import type { Db } from 'mongodb';
-import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../../lib/server/mongodb';
 import { assignPagesByCategory, moveQuestionToRetiredCategory, restoreQuestionCategory } from '../../../../lib/admin/admin-model';
 import { defaultSurveyId, defaultSurveyTitle, surveyStatuses, toCentralAnswerDocument, toPublishedQuestionDocuments, toQuestionDocument } from '../../../../lib/server/admin-documents';
@@ -78,7 +77,7 @@ export function createPutHandler(
 	const canonicalQuestions = await canonicalizeCategoryReferences(database, questions, defaultSurveyId);
 	const canonicalPublishedQuestions = await canonicalizeCategoryReferences(database, incomingPublishedQuestions, defaultSurveyId);
 	if (!canonicalQuestions || !canonicalPublishedQuestions) {
-		return json(
+		return Response.json(
 			{ saved: false, error: 'One or more category references could not be resolved' },
 			{ status: 409 }
 		);
@@ -111,7 +110,7 @@ export function createPutHandler(
 		defaultSurveyId
 	);
 	if (!categoryWriters) {
-		return json(
+		return Response.json(
 			{ saved: false, error: 'One or more categories are being deleted or are busy' },
 			{ status: 409 }
 		);
@@ -197,21 +196,21 @@ export function createPutHandler(
 			{ upsert: !existingSurvey }
 		);
 		if (existingSurvey && surveyWrite.matchedCount === 0) {
-			return json({ saved: false, error: 'Survey status changed; reload before saving the configuration' }, { status: 409 });
+			return Response.json({ saved: false, error: 'Survey status changed; reload before saving the configuration' }, { status: 409 });
 		}
 
 		if (transition.shouldNotify) {
 			try {
 				const delivery = await resolveLaunchNotifications(database).dispatch(defaultSurveyId, transition.publicationVersion, surveyTitle);
 				if (delivery.failed > 0) {
-					return json(
+					return Response.json(
 						{ saved: false, error: 'Survey saved, but launch email delivery failed', delivery },
 						{ status: 502 }
 					);
 				}
 			} catch (cause) {
 				console.error('Survey launch email dispatch failed', cause);
-				return json(
+				return Response.json(
 					{ saved: false, error: 'Survey saved, but launch email delivery failed' },
 					{ status: 502 }
 				);
@@ -225,7 +224,7 @@ export function createPutHandler(
 			{upsert: true}
 		);
 
-		return json({ saved: true });
+		return Response.json({ saved: true });
 	} finally {
 		await releaseCategoryWriters(database, categoryWriters, defaultSurveyId);
 	}

@@ -1,6 +1,5 @@
 import type { RequestHandler } from './$types';
 import type { Db } from 'mongodb';
-import { json } from '@sveltejs/kit';
 import { SurveyLaunchNotificationAdapter } from '../../../../lib/email/adapters/survey-launch-notification-adapter';
 import type { SurveyLaunchNotificationPort } from '../../../../lib/email/ports/survey-launch-notification-port';
 import { isSurveyLive } from '../../../../lib/email/publication-trigger';
@@ -20,15 +19,15 @@ export function createPostHandler(
 	resolveLaunchNotifications: (database: Db) => SurveyLaunchNotificationPort = (database) => new SurveyLaunchNotificationAdapter(database)
 ): RequestHandler {
 	return async ({ request, locals }) => {
-	if (!locals.user?.roles.includes('admin')) return json({ error: 'Administrator access is required' }, { status: 403 });
+	if (!locals.user?.roles.includes('admin')) return Response.json({ error: 'Administrator access is required' }, { status: 403 });
 
 	const database = await getDatabase();
 	const survey = await database.collection('surveys').findOne({ id: defaultSurveyId });
 	if (!survey || !isSurveyLive(survey.status, survey.expectedLaunchDate)) {
-		return json({ error: 'The survey is not currently live' }, { status: 409 });
+		return Response.json({ error: 'The survey is not currently live' }, { status: 409 });
 	}
 	const publicationVersion = typeof survey.publicationVersion === 'number' ? survey.publicationVersion : 0;
-	if (publicationVersion < 1) return json({ error: 'The survey has no publication event' }, { status: 409 });
+	if (publicationVersion < 1) return Response.json({ error: 'The survey has no publication event' }, { status: 409 });
 
 	let requestedTitle: unknown;
 	try {
@@ -43,10 +42,10 @@ export function createPostHandler(
 			publicationVersion,
 			localizedTitle(requestedTitle ?? survey.title)
 		);
-		return json(result);
+		return Response.json(result);
 	} catch (cause) {
 		console.error('Survey launch email retry failed', cause);
-		return json({ error: 'Survey launch email delivery is unavailable' }, { status: 503 });
+		return Response.json({ error: 'Survey launch email delivery is unavailable' }, { status: 503 });
 	}
 	};
 }

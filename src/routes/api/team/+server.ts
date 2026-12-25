@@ -1,5 +1,4 @@
 import type { RequestHandler } from './$types';
-import { json } from '@sveltejs/kit';
 import { getDatabase } from '../../../lib/server/mongodb';
 import {
 	createTeamMember,
@@ -9,12 +8,12 @@ import {
 } from '../../../lib/server/team-members';
 
 function requireAdmin(locals: App.Locals): Response | null {
-	return locals.user?.roles.includes('admin') ? null : json({ error: 'Administrator access is required' }, { status: 403 });
+	return locals.user?.roles.includes('admin') ? null : Response.json({ error: 'Administrator access is required' }, { status: 403 });
 }
 
 export const GET: RequestHandler = async () => {
 	const database = await getDatabase();
-	return json({ members: await listTeamMembers(database) });
+	return Response.json({ members: await listTeamMembers(database) });
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -23,10 +22,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	try {
 		const member = await createTeamMember(await getDatabase(), await request.json());
-		return json({ member }, { status: 201 });
+		return Response.json({ member }, { status: 201 });
 	} catch (cause) {
-		if (cause instanceof TeamMemberValidationError) return json({ error: cause.fields }, { status: 400 });
-		if (cause instanceof TeamMemberAccountError) return json({ error: cause.message }, { status: 409 });
+		if (cause instanceof TeamMemberValidationError) return Response.json({ error: cause.fields }, { status: 400 });
+		if (cause instanceof TeamMemberAccountError) return Response.json({ error: cause.message }, { status: 409 });
 		throw cause;
 	}
 };
