@@ -65,6 +65,16 @@ describe('locale content', () => {
 		expect(ptHomeUi.heroTitleLine3).toBe(enHomeUi.heroTitleLine3);
 	});
 
+	it('provides the survey language notice in every active locale', () => {
+		for (const notice of [enSurveyUi.questionsLanguageNotice, ptSurveyUi.questionsLanguageNotice, esSurveyUi.questionsLanguageNotice, ukSurveyUi.questionsLanguageNotice]) {
+			expect(notice).toEqual(expect.any(String));
+			expect(notice.trim()).not.toBe('');
+		}
+		expect(ptSurveyUi.questionsLanguageNotice).not.toBe(enSurveyUi.questionsLanguageNotice);
+		expect(esSurveyUi.questionsLanguageNotice).not.toBe(enSurveyUi.questionsLanguageNotice);
+		expect(ukSurveyUi.questionsLanguageNotice).not.toBe(enSurveyUi.questionsLanguageNotice);
+	});
+
 	it('keeps preview invite controls available in every locale', () => {
 		const inviteKeys = [
 			'inviteEmailsLabel',

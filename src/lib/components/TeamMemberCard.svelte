@@ -1,17 +1,6 @@
 <script lang="ts">
+	import { renderMarkdown } from '../markdown-adapter';
 	import type { TeamMember } from '../team';
-
-	type ParagraphBlock = {
-		type: 'paragraph';
-		lines: string[];
-	};
-
-	type ListBlock = {
-		type: 'unordered-list' | 'ordered-list';
-		items: string[];
-	};
-
-	type BioBlock = ParagraphBlock | ListBlock;
 
 	const fallbackBio = 'No bio has been added yet.';
 
@@ -20,59 +9,7 @@
 	let failedAvatarUrl = $state<string | undefined>();
 	const avatarUrl = $derived(member.avatarUrl);
 
-	function parseBio(value: string): BioBlock[] {
-		const blocks: BioBlock[] = [];
-		const lines = value.replace(/\r\n?/g, '\n').split('\n');
-		let paragraphLines: string[] = [];
-		let listType: ListBlock['type'] | undefined;
-		let listItems: string[] = [];
-
-		function flushParagraph() {
-			if (paragraphLines.length > 0) {
-				blocks.push({ type: 'paragraph', lines: paragraphLines });
-				paragraphLines = [];
-			}
-		}
-
-		function flushList() {
-			if (listType && listItems.length > 0) {
-				blocks.push({ type: listType, items: listItems });
-				listType = undefined;
-				listItems = [];
-			}
-		}
-
-		for (const line of lines) {
-			if (line.trim() === '') {
-				flushParagraph();
-				flushList();
-				continue;
-			}
-
-			const unorderedItem = line.match(/^\s*[-*+]\s+(.+)$/);
-			const orderedItem = line.match(/^\s*\d+\.\s+(.+)$/);
-			const nextListType = unorderedItem ? 'unordered-list' : orderedItem ? 'ordered-list' : undefined;
-
-			if (nextListType) {
-				flushParagraph();
-				if (listType !== nextListType) {
-					flushList();
-					listType = nextListType;
-				}
-				listItems.push((unorderedItem ?? orderedItem)?.[1] ?? '');
-				continue;
-			}
-
-			flushList();
-			paragraphLines.push(line);
-		}
-
-		flushParagraph();
-		flushList();
-		return blocks;
-	}
-
-	let bioBlocks = $derived(parseBio(member.bio?.trim() ? member.bio : fallbackBio));
+	let bioHtml = $derived(renderMarkdown(member.bio?.trim() ? member.bio : fallbackBio));
 
 	function handleAvatarError() {
 		failedAvatarUrl = member.avatarUrl;
@@ -86,25 +23,7 @@
 		<div class="member-avatar" aria-hidden="true">{initials}</div>
 	{/if}
 	<h3>{member.name}</h3>
-	<div class="member-bio">
-		{#each bioBlocks as block}
-			{#if block.type === 'paragraph'}
-				<p>
-					{#each block.lines as line, index}
-						{#if index > 0}<br />{/if}{line}
-					{/each}
-				</p>
-			{:else if block.type === 'unordered-list'}
-				<ul>
-					{#each block.items as item}<li>{item}</li>{/each}
-				</ul>
-			{:else}
-				<ol>
-					{#each block.items as item}<li>{item}</li>{/each}
-				</ol>
-			{/if}
-		{/each}
-	</div>
+	<div class="member-bio">{@html bioHtml}</div>
 </article>
 
 <style>
@@ -141,14 +60,14 @@
 		gap: 14px;
 	}
 
-	.member-bio p,
-	.member-bio ul,
-	.member-bio ol {
+	.member-bio :global(p),
+	.member-bio :global(ul),
+	.member-bio :global(ol) {
 		margin: 0;
 	}
 
-	.member-bio ul,
-	.member-bio ol {
+	.member-bio :global(ul),
+	.member-bio :global(ol) {
 		display: grid;
 		gap: 8px;
 		padding-left: 24px;

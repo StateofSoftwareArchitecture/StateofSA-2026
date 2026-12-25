@@ -92,6 +92,47 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+it('shows the survey language notice before the participant starts', () => {
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: true
+		}
+	} as never);
+
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
+});
+
+it('keeps the survey language notice above the first questions', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	render(SurveyPage, {
+		data: {
+			routeMode: 'participant',
+			expectedLaunchDate: '',
+			questions: [questions[0]],
+			categories: [categories[0]],
+			isAuthenticated: true
+		}
+	} as never);
+
+	await fireEvent.click(screen.getByRole('button', { name: /start the survey/i }));
+
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
+	expect(screen.getByRole('heading', { name: 'Category A first question' })).toBeTruthy();
+});
+
+it('shows the language notice in the admin question preview', async () => {
+	vi.stubGlobal('scrollTo', vi.fn());
+	renderPreview([questions[0]], [categories[0]]);
+
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	expect(screen.getByText(/questions are currently available in english/i)).toBeTruthy();
+});
+
 it('lets an invited preview reach review without submitting and exits to the public site', async () => {
 	vi.stubGlobal('scrollTo', vi.fn());
 	const fetch = vi.fn();
@@ -186,6 +227,28 @@ it('keeps configured answer order and scale direction without randomization', as
 	expect(random).not.toHaveBeenCalled();
 });
 
+it('shows the detail input after selecting a radio option that requests customization', async () => {
+	renderPreview([
+		{
+			id: 'radio-detail',
+			category: 'Radio details',
+			type: 'single',
+			prompt: 'Choose a radio option',
+			required: true,
+			options: [
+				{ id: 'standard', label: 'Standard' },
+				{ id: 'custom', label: 'Custom', hasDetail: true }
+			]
+		}
+	], [{ id: 'radio-details', name: 'Radio details', skippable: false }]);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	expect(screen.queryByLabelText('Add a short detail')).toBeNull();
+
+	await fireEvent.click(screen.getByRole('radio', { name: 'Custom' }));
+	expect(screen.getByLabelText('Add a short detail')).toBeTruthy();
+});
+
 it('shows built-in familiarity choices and only the selected choice’s follow-ups', async () => {
 	renderPreview([
 		{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true }
@@ -208,6 +271,32 @@ it('shows built-in familiarity choices and only the selected choice’s follow-u
 	expect(within(group).getByRole('radio', { name: 'Positive experience' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Negative experience' })).toBeTruthy();
 	expect(within(group).queryByRole('radio', { name: 'Interested' })).toBeNull();
+});
+
+it('shows required questions as required and exposes category skip only for skippable categories', async () => {
+	const firstRender = renderPreview([
+		{ id: 'required', category: 'Required category', type: 'shortText', prompt: 'Required question', required: true },
+		{ id: 'optional', category: 'Required category', type: 'shortText', prompt: 'Optional question', required: false }
+	], [{ id: 'required-category', name: 'Required category', skippable: false }]);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const requiredArticle = screen.getByRole('heading', { name: 'Required question' }).closest('article');
+	const optionalArticle = screen.getByRole('heading', { name: 'Optional question' }).closest('article');
+	expect(requiredArticle).toBeTruthy();
+	expect(optionalArticle).toBeTruthy();
+	expect(within(requiredArticle as HTMLElement).getByText('Required')).toBeTruthy();
+	expect(within(requiredArticle as HTMLElement).queryByText('Optional')).toBeNull();
+	expect(within(optionalArticle as HTMLElement).getByText('Optional')).toBeTruthy();
+	expect(screen.queryByRole('button', { name: /skip.*categor/i })).toBeNull();
+	firstRender.unmount();
+
+	renderPreview([
+		{ id: 'skippable', category: 'Skippable category', type: 'shortText', prompt: 'Skippable question', required: true, skippable: true }
+	], [{ id: 'skippable-category', name: 'Skippable category', skippable: true }]);
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const sectionIntro = screen.getByRole('heading', { level: 1, name: 'Skippable category' }).parentElement?.parentElement;
+	expect(sectionIntro?.querySelector('.category-skip')).toBeTruthy();
+	expect(within(sectionIntro as HTMLElement).getByRole('button', { name: /skip this category/i })).toBeTruthy();
 });
 
 it('confirms an existing submission and links to the saved response', async () => {
@@ -453,4 +542,66 @@ it('shows the configured maximum in a one-sided numeric range error', async () =
 	await fireEvent.click(screen.getByRole('button', { name: /continue|review answers/i }));
 
 	expect(screen.getByText('Enter a number no greater than 100.')).toBeTruthy();
+});
+it('submits a selected single-choice answer when Enter is pressed', async () => {
+	renderPreview(
+		[
+			{
+				id: 'single-enter',
+				category: 'Category A',
+				type: 'single',
+				prompt: 'Single-choice question',
+				required: true,
+				options: [
+					{ id: 'first', label: 'First option' },
+					{ id: 'second', label: 'Second option' }
+				]
+			}
+		],
+		[{ id: 'category-a', name: 'Category A', skippable: false }]
+	);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const radio = screen.getByRole('radio', { name: 'First option' });
+	await fireEvent.click(radio);
+	await fireEvent.keyDown(radio, { key: 'Enter' });
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Review your responses' })).toBeTruthy();
+	expect(screen.getByText('First option')).toBeTruthy();
+});
+
+it('preserves the viewport when continuing to the next category', async () => {
+	renderPreview(
+		[
+			{
+				id: 'category-a-single',
+				category: 'Category A',
+				type: 'single',
+				prompt: 'Category A question',
+				required: true,
+				options: [{ id: 'first', label: 'First option' }]
+			},
+			{
+				id: 'category-b-question',
+				category: 'Category B',
+				type: 'shortText',
+				prompt: 'Category B question',
+				required: false
+			}
+		],
+		[
+			{ id: 'category-a', name: 'Category A', skippable: false },
+			{ id: 'category-b', name: 'Category B', skippable: false }
+		]
+	);
+
+	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
+	const scrollToSpy = vi.fn();
+	vi.stubGlobal('scrollTo', scrollToSpy);
+
+	await fireEvent.click(screen.getByRole('radio', { name: 'First option' }));
+	await fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+	expect(screen.getByRole('heading', { level: 1, name: 'Category B' })).toBeTruthy();
+	expect(scrollToSpy).not.toHaveBeenCalled();
 });

@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'Un mejor mapa de la práctica de la arquitectura comienza con tu experiencia.',
 	previewIntroSummary: 'Un recorrido breve y representativo del motor de encuestas. En este prototipo no están conectadas la encuesta de producción configurada, el inicio de sesión social ni la base de datos de respuestas.',
 	introSummary: 'Revisa tus respuestas antes de enviarlas al servicio de encuestas.',
+	questionsLanguageNotice: 'Actualmente, las preguntas de la encuesta están disponibles en inglés. Las preguntas traducidas están previstas para la encuesta del próximo año.',
 	introTime: 'Unos 20 minutos',
 	introQuestions: 'Agrupadas por categoría',
 	introPrivacyTitle: 'Cómo se gestionan las respuestas',

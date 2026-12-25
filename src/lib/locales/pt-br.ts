@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'Um mapa melhor da prática de arquitetura começa com a sua experiência.',
 	previewIntroSummary: 'Uma visão geral breve e representativa do mecanismo da pesquisa. A pesquisa de produção configurada, o login social e o banco de respostas não estão conectados neste protótipo.',
 	introSummary: 'Revise suas respostas antes de enviá-las ao serviço da pesquisa.',
+	questionsLanguageNotice: 'As perguntas da pesquisa estão disponíveis atualmente em inglês. As perguntas traduzidas estão planejadas para a pesquisa do próximo ano.',
 	introTime: 'Cerca de 20 minutos',
 	introQuestions: 'Agrupadas por categoria',
 	introPrivacyTitle: 'Como as respostas são tratadas',
