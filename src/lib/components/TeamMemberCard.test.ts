@@ -30,6 +30,16 @@ describe('TeamMemberCard', () => {
 		expect(container.querySelector('.member-avatar')?.textContent).toBe('MC');
 	});
 
+	it('renders Markdown links as anchors', () => {
+		const { container } = render(TeamMemberCard, {
+			member: { id: 'one', name: 'Maya Chen', bio: 'Read [my work](https://example.com).' }
+		});
+
+		const link = container.querySelector('.member-bio a');
+		expect(link?.textContent).toBe('my work');
+		expect(link?.getAttribute('href')).toBe('https://example.com');
+	});
+
 	it('renders line breaks inside a paragraph', () => {
 		const { container } = render(TeamMemberCard, {
 			member: { id: 'one', name: 'Maya Chen', bio: 'First line\nSecond line' }

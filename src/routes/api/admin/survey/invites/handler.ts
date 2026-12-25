@@ -1,6 +1,5 @@
 import type { RequestHandler } from './$types';
 import type { Db } from 'mongodb';
-import { json } from '@sveltejs/kit';
 import { createConfiguredEmailDeliveryAdapter } from '../../../../../lib/email/adapters/resend-email-delivery-adapter';
 import {
 	expiryForSurveyPreviewInvite,
@@ -22,16 +21,16 @@ export function createPostHandler(
 	resolveService: InviteServiceResolver = (database) => new SurveyPreviewInviteService(database, createConfiguredEmailDeliveryAdapter())
 ): RequestHandler {
 	return async ({ request, locals }) => {
-		if (!locals.user?.roles.includes('admin')) return json({ error: 'Administrator access is required' }, { status: 403 });
+		if (!locals.user?.roles.includes('admin')) return Response.json({ error: 'Administrator access is required' }, { status: 403 });
 
 		let body: unknown;
 		try {
 			body = await request.json();
 		} catch {
-			return json({ error: 'Invite email addresses and expiry are required' }, { status: 400 });
+			return Response.json({ error: 'Invite email addresses and expiry are required' }, { status: 400 });
 		}
 		if (typeof body !== 'object' || body === null || Array.isArray(body) || !hasOwn(body, 'emails') || !hasOwn(body, 'expiry')) {
-			return json({ error: 'Invite email addresses and expiry are required' }, { status: 400 });
+			return Response.json({ error: 'Invite email addresses and expiry are required' }, { status: 400 });
 		}
 
 		let emails: string[];
@@ -42,16 +41,16 @@ export function createPostHandler(
 			expiryForSurveyPreviewInvite(rawExpiry, new Date());
 			expiry = rawExpiry as SurveyPreviewInviteExpiry;
 		} catch {
-			return json({ error: 'Invalid invite request' }, { status: 400 });
+			return Response.json({ error: 'Invalid invite request' }, { status: 400 });
 		}
 
 		try {
 			const database = await getDatabase();
 			const invites: SurveyPreviewInviteResult[] = await resolveService(database).createInvites(emails, expiry);
-			return json({ invites });
+			return Response.json({ invites });
 		} catch (cause) {
 			console.error('Survey preview invite generation failed', cause);
-			return json({ error: 'Survey preview invite delivery is unavailable' }, { status: 503 });
+			return Response.json({ error: 'Survey preview invite delivery is unavailable' }, { status: 503 });
 		}
 	};
 }

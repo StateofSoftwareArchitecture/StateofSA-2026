@@ -34,6 +34,17 @@ nerdctl compose -p stateofsa-local -f compose.yml ps
 
 Both `app` and `mongo` should report `healthy`. Open `http://127.0.0.1:4177/`.
 
+### Demo accounts
+
+To enable local demo sign-in, set `DEMO_AUTH=true` before starting the stack. This is the only demo-auth setting required.
+
+```bash
+export DEMO_AUTH=true
+podman compose -p stateofsa-local -f compose.yml up --build -d
+```
+
+Open `http://127.0.0.1:4177/login`, choose **Demo Participant** or **Demo Staff**, and then visit `/survey` or `/admin`. Demo accounts are seeded into the local MongoDB volume when the app starts. The setting is intentionally restricted to local development and is ignored in production.
+
 ### Optional Resend delivery
 
 The image declares empty email environment defaults, so delivery stays disabled unless enabled at runtime. Export the values before starting Compose; the API key is passed to the app container without being written into the image:
@@ -75,4 +86,4 @@ Replace `docker compose` with `podman compose` or `nerdctl compose` when applica
 - `/survey?preview=1` — draft preview.
 - `/admin` — administration portal.
 
-OAuth and MongoDB seed scripts are not included in the local bootstrap. Protected routes therefore redirect to `/login` until staging-like credentials and data are configured. The MongoDB image is pinned to `7.0.16` because MongoDB 8.0 is incompatible with some supported host kernels.
+OAuth is not required when `DEMO_AUTH=true`; the app seeds local demo users automatically. Without demo auth, protected routes redirect to `/login` until staging-like credentials and data are configured. The MongoDB image is pinned to `7.0.16` because MongoDB 8.0 is incompatible with some supported host kernels.

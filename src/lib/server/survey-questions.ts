@@ -29,7 +29,7 @@ export function toParticipantQuestion(document: Record<string, unknown>, categor
 		maxLength: document.maxLength as number | undefined,
 		numericOnly: document.numericOnly as boolean | undefined,
 		page: document.page as number | undefined,
-		skippable: category?.skippable ?? (document.skippable === true),
+		skippable: category?.skippable === true,
 		showWhen: document.showWhen as SurveyQuestion['showWhen'],
 		skipWhen: document.skipWhen as SurveyQuestion['skipWhen'],
 		status: document.status as string | undefined

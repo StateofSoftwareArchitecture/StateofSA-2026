@@ -1,25 +1,24 @@
 import type { RequestHandler } from './$types';
-import { json } from '@sveltejs/kit';
 import { CategoryDuplicateError, CategoryInUseError, CategoryNotFoundError, CategoryProtectedError, CategoryValidationError } from '../../../../../lib/admin/category-model';
 import { defaultSurveyId } from '../../../../../lib/server/admin-documents';
 import { getDatabase } from '../../../../../lib/server/mongodb';
 import { deleteCategory, ensureCategories, updateCategory, type CategoryUpdateInput } from '../../../../../lib/server/categories';
 
 function requireAdmin(locals: App.Locals): Response | null {
-	return locals.user?.roles.includes('admin') ? null : json({ error: 'Administrator access is required' }, { status: 403 });
+	return locals.user?.roles.includes('admin') ? null : Response.json({ error: 'Administrator access is required' }, { status: 403 });
 }
 
 function categoryError(cause: unknown): Response | null {
-	if (cause instanceof CategoryValidationError) return json({ error: cause.message }, { status: 400 });
-	if (cause instanceof CategoryNotFoundError) return json({ error: cause.message }, { status: 404 });
+	if (cause instanceof CategoryValidationError) return Response.json({ error: cause.message }, { status: 400 });
+	if (cause instanceof CategoryNotFoundError) return Response.json({ error: cause.message }, { status: 404 });
 	if (cause instanceof CategoryDuplicateError || cause instanceof CategoryProtectedError || cause instanceof CategoryInUseError) {
-		return json({ error: cause.message }, { status: 409 });
+		return Response.json({ error: cause.message }, { status: 409 });
 	}
 	return null;
 }
 
 function invalidPayload(): Response {
-	return json({ error: 'Invalid category payload' }, { status: 400 });
+	return Response.json({ error: 'Invalid category payload' }, { status: 400 });
 }
 
 export const PATCH: RequestHandler = async ({ params, request, locals }) => {
@@ -48,7 +47,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		if (Object.hasOwn(body, 'displayPosition')) input.displayPosition = body.displayPosition as number;
 		if (Object.hasOwn(body, 'skippable')) input.skippable = body.skippable;
 		const category = await updateCategory(database, params.id, input);
-		return json({ category });
+		return Response.json({ category });
 	} catch (cause) {
 		const response = categoryError(cause);
 		if (response) return response;
@@ -64,7 +63,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 		const database = await getDatabase();
 		await ensureCategories(database, defaultSurveyId);
 		const deleted = await deleteCategory(database, params.id, defaultSurveyId);
-		return deleted ? new Response(null, { status: 204 }) : json({ error: 'Category not found' }, { status: 404 });
+		return deleted ? new Response(null, { status: 204 }) : Response.json({ error: 'Category not found' }, { status: 404 });
 	} catch (cause) {
 		const response = categoryError(cause);
 		if (response) return response;

@@ -49,7 +49,7 @@
 	<input id="team-member-name" name="name" bind:value={name} required />
 
 	<label for="team-member-bio">Bio</label>
-	<p class="field-hint">Blank lines create paragraphs. Use <code>- item</code> for bullets or <code>1. item</code> for numbered items.</p>
+	<p class="field-hint">Supports Markdown, including <code>[label](https://example.com)</code>, <code>**bold**</code>, and <code>- item</code> for bullets.</p>
 	<textarea id="team-member-bio" name="bio" rows="6" bind:value={bio} required></textarea>
 
 	<div class="form-actions">
