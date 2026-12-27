@@ -88,6 +88,12 @@ export const surveyUi = {
 	familiarityInterested: 'Me interesa',
 	familiarityPositive: 'Experiencia positiva',
 	familiarityNegative: 'Experiencia negativa',
+	familiarityNeverHeardNotInterestedDescription: 'No había oído hablar de esto y no me interesa saber más.',
+	familiarityNeverHeardInterestedDescription: 'No había oído hablar de esto, pero me gustaría saber más.',
+	familiarityHeardNotInterestedDescription: 'Conozco esto, pero no tengo previsto explorarlo ni utilizarlo.',
+	familiarityHeardInterestedDescription: 'Conozco esto y me gustaría explorarlo o utilizarlo.',
+	familiarityUsedPositiveDescription: 'Lo he utilizado y mi experiencia ha sido positiva.',
+	familiarityUsedNegativeDescription: 'Lo he utilizado y mi experiencia ha sido negativa.',
 	leftScaleLabel: 'Nada',
 	rightScaleLabel: 'Muchísimo',
 	progressLabel: 'Progreso de la encuesta',
@@ -232,6 +238,9 @@ export const surveyQuestions: SurveyQuestion[] = [
 ];
 
 export const adminUi = {
+	categorySkipButtonText: 'Texto del botón para omitir',
+	categorySkipButtonTextPlaceholder: 'Omitir esta categoría',
+	categorySkipButtonTextHelp: 'Déjalo en blanco para usar el texto predeterminado.',
 	pageTitle: 'Espacio de administración',
 	productName: 'State of Software Architecture',
 	administratorFallback: 'Administrador',

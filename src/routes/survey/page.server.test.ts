@@ -181,6 +181,30 @@ describe('survey publication route', () => {
 		expect(participant.questions[0]).toMatchObject({ category: 'Architecture', categoryId: 'category-1', skippable: true });
 	});
 
+	it('loads the category-specific skip button label into survey questions', async () => {
+		setupDatabase();
+		listCategories.mockResolvedValue([{
+			id: 'category-1',
+			surveyId: 'main-survey',
+			name: 'Context',
+			displayPosition: 1,
+			system: false,
+			skippable: true,
+			skipButtonText: 'Skip context',
+			normalizedName: 'context'
+		}]);
+		publishedQuestion.categoryId = 'category-1';
+
+		const participant = await load({
+			url: new URL('http://localhost/survey'),
+			locals: { user: null }
+		} as unknown as Parameters<typeof load>[0]) as SurveyRouteResult & {
+			questions: Array<{ categorySkipButtonText?: string }>
+		};
+
+		expect(participant.questions[0]?.categorySkipButtonText).toBe('Skip context');
+	});
+
 	it('hides reserved categories from participants without dropping uncategorized question content', async () => {
 		setupDatabase();
 		listCategories.mockResolvedValue([

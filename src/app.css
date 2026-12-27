@@ -100,7 +100,6 @@ h1, h2, h3 { line-height: 1.02; }
 .sponsor-name b { font-size: 19px; letter-spacing: .08em; }.sponsor-name span, .sponsor-mark span { font-size: 8px; letter-spacing: .16em; }
 .sponsor-name b span { color: var(--tertiary); font-size: inherit; }
 .sponsor-mark b { font-size: 26px; color: var(--tertiary); }.wide-mark b { font-size: 30px; }
-.sponsor-white-bg { background-color: white; }
 
 .overview-section, .method-section, .cta-section { display: grid; grid-template-columns: 1fr 1fr; gap: 8vw; padding: 110px 5vw; }
 .section-heading h2, .method-section h2, .participation-panel h2, .cta-section h2 { color: var(--white); font-size: clamp(42px, 5vw, 72px); letter-spacing: -.045em; }

@@ -10,6 +10,7 @@ export interface Category {
 	displayPosition: number;
 	system: boolean;
 	skippable: boolean;
+	skipButtonText?: string;
 	normalizedName: string;
 }
 

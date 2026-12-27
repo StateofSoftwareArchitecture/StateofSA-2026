@@ -45,6 +45,7 @@ export interface AdminCategory {
 	displayPosition: number;
 	system: boolean;
 	skippable?: boolean;
+	skipButtonText?: string;
 	questionCount?: number;
 }
 
