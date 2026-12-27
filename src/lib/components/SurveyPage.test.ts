@@ -257,28 +257,28 @@ it('shows localized descriptions for each familiarity follow-up under its select
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
 	const group = screen.getByRole('group', { name: 'Familiarity' });
 	expect(within(group).getAllByRole('radio')).toHaveLength(3);
-	expect(within(group).queryByText('I have not heard of this before and am not interested in learning more.')).toBeNull();
+	expect(within(group).queryByText('I am interested in learning more about this.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Never heard of it' }));
 	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
-	expect(within(group).getByText('I have not heard of this before and am not interested in learning more.')).toBeTruthy();
-	expect(within(group).getByText('I have not heard of this before, but I would like to learn more.')).toBeTruthy();
+	expect(within(group).getByText('I am interested in learning more about this.')).toBeTruthy();
+	expect(within(group).getByText('I am not interested in learning more about this.')).toBeTruthy();
 	expect(within(group).queryByRole('radio', { name: 'Positive experience' })).toBeNull();
-	expect(within(group).queryByText('I know of this, but I do not plan to explore or use it.')).toBeNull();
+	expect(within(group).queryByText('I am interested in using this in the future.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Heard of it' }));
 	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
-	expect(within(group).getByText('I know of this, but I do not plan to explore or use it.')).toBeTruthy();
-	expect(within(group).getByText('I know of this and would like to explore or use it.')).toBeTruthy();
-	expect(within(group).queryByText('I have not heard of this before and am not interested in learning more.')).toBeNull();
+	expect(within(group).getByText('I am interested in using this in the future.')).toBeTruthy();
+	expect(within(group).getByText('I am not interested in using this in the future.')).toBeTruthy();
+	expect(within(group).queryByText('I am interested in learning more about this.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Used it' }));
 	expect(within(group).getByRole('radio', { name: 'Positive experience' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Negative experience' })).toBeTruthy();
-	expect(within(group).getByText('I have used this and had a positive experience.')).toBeTruthy();
-	expect(within(group).getByText('I have used this and had a negative experience.')).toBeTruthy();
+	expect(within(group).getByText('My experience using this was positive.')).toBeTruthy();
+	expect(within(group).getByText('My experience using this was negative.')).toBeTruthy();
 	expect(within(group).queryByRole('radio', { name: 'Interested' })).toBeNull();
 });
 
