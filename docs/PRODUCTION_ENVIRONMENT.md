@@ -17,6 +17,7 @@ The production server must receive these variables through the hosting platform'
 | `OAUTH_LINKEDIN_CLIENT_ID` | If LinkedIn sign-in is enabled | LinkedIn OAuth client ID. |
 | `OAUTH_LINKEDIN_CLIENT_SECRET` | If LinkedIn sign-in is enabled | LinkedIn OAuth client secret. Keep this server-only. |
 | `PUBLIC_SENTRY_DSN` | Yes for Sentry monitoring | Public Sentry DSN used by both browser and server SDK initialization. If it is empty or missing, Sentry is disabled and no events will appear in the project dashboard. |
+| `PUBLIC_SENTRY_ENVIRONMENT` | Yes when separating deployments | Sentry environment label, normally `production` for the production host and `staging` for the staging host. |
 
 At least one OAuth provider must be configured for sign-in. Provider credentials are only offered when both the client ID and client secret are present. Register callbacks on the provider using the production host:
 
@@ -58,6 +59,7 @@ The release workflow runs for published GitHub releases. It does not configure t
 2. Set `AUTH_BASE_URL` to the canonical HTTPS origin.
 3. Configure at least one OAuth provider and register its callback URL.
 4. Set `PUBLIC_SENTRY_DSN` if production monitoring is expected.
-5. Keep `DEMO_AUTH=false`.
-6. Configure Resend variables only if launch email delivery is required.
-7. Restart or redeploy the application after changing environment variables; SvelteKit reads the Sentry DSN at process startup.
+5. Set `PUBLIC_SENTRY_ENVIRONMENT=production` for the production host.
+6. Keep `DEMO_AUTH=false`.
+7. Configure Resend variables only if launch email delivery is required.
+8. Restart or redeploy the application after changing environment variables; SvelteKit reads the Sentry settings at process startup.
