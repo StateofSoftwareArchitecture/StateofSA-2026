@@ -1,6 +1,6 @@
-# Documentation
+# Documentation Index
 
-Use this page as the documentation index. Start with the guide that matches the task, then follow its related links.
+The repository [README](../README.md) is the GitHub documentation entrypoint. Use this page as the expanded index after choosing a guide, then follow its related links.
 
 ## Start here
 

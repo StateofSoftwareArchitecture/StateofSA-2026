@@ -10,6 +10,19 @@ A survey platform for collecting and sharing a clear picture of software archite
 
 The public website is informational. Survey participation and administration belong to the separate survey application.
 
+## Documentation
+
+This README is the documentation entrypoint on GitHub. Choose a guide below, or open the [full documentation index](docs/README.md) for the recommended reading order.
+
+- [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and documentation conventions
+- [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Release guide](docs/RELEASES.md) — version bumps, release branches, and automation
+- [Production environment](docs/PRODUCTION_ENVIRONMENT.md) — runtime variables, secrets, and deployment checklist
+- [Production runbook](docs/PRODUCTION_RUNBOOK.md) — container contract, smoke checks, release deployment, rollback, and operations
+- [Sentry troubleshooting](docs/SENTRY_TROUBLESHOOTING.md) — diagnose missing events and dashboard configuration
+- [Changelog](CHANGELOG.md) — generated from conventional commits with Git Cliff
+- [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
+
 ## Survey Lifecycle
 
 An administrator can preview a valid draft without publishing it. A survey must be explicitly published before it can accept participant responses. The participant entry point displays a waiting page while no survey is published or before a configured expected launch date. The waiting page does not allow participants to start, answer, or submit the survey.
@@ -100,19 +113,6 @@ This repository runs SvelteKit with the Node adapter. Survey, profile, and admin
 Permanent profile deletion removes the account, linked social identities, and active sessions. Completed survey responses are retained with their account association removed.
 
 The full product requirements are documented in [specs/001-survey-platform/spec.md](specs/001-survey-platform/spec.md).
-
-## Documentation
-
-Browse the [documentation index](docs/README.md) for the recommended reading order.
-
-- [Changelog](CHANGELOG.md) — generated from conventional commits with Git Cliff
-- [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
-- [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
-- [Release guide](docs/RELEASES.md) — version bumps, release branches, and automation
-- [Production environment](docs/PRODUCTION_ENVIRONMENT.md) — production variables, secrets, and deployment checklist
-- [Production runbook](docs/PRODUCTION_RUNBOOK.md) — container contract, smoke checks, release deployment, rollback, and operational behavior
-- [Sentry troubleshooting](docs/SENTRY_TROUBLESHOOTING.md) — diagnose missing events and dashboard configuration
-- [Survey platform specification](specs/001-survey-platform/spec.md) — product requirements and acceptance scenarios
 
 ## Routes
 
