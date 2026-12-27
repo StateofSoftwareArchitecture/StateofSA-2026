@@ -25,3 +25,5 @@ vite.config.ts.timestamp-*
 .vitest/
 
 scripts/*
+!scripts/release/
+!scripts/release/**

@@ -27,6 +27,7 @@ services:
       DEMO_AUTH: "${DEMO_AUTH:-false}"
       PUBLIC_SENTRY_DSN: "${PUBLIC_SENTRY_DSN:-}"
       PUBLIC_SENTRY_ENVIRONMENT: "${PUBLIC_SENTRY_ENVIRONMENT:-staging}"
+      PUBLIC_SENTRY_RELEASE: "${PUBLIC_SENTRY_RELEASE:-v0.10.0}"
       EMAIL_PROVIDER: "${EMAIL_PROVIDER:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       EMAIL_FROM: "${EMAIL_FROM:-State of Software Architecture <no-reply@example.com>}"

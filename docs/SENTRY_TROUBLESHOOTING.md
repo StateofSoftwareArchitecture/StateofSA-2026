@@ -17,7 +17,7 @@ After changing the variable:
 1. Save it in the production hosting platform's application environment settings.
 2. Restart or redeploy the application; changing the platform setting without restarting does not update the running process.
 3. Exercise a real browser route and a server request.
-4. Check the Sentry project selected by the DSN, including its environment and time range filters. Set `PUBLIC_SENTRY_ENVIRONMENT=staging` on staging and `PUBLIC_SENTRY_ENVIRONMENT=production` on production; without an explicit staging value, a production Node build reports staging traffic as `production`.
+4. Check the Sentry project selected by the DSN, including its environment, release, and time range filters. Set `PUBLIC_SENTRY_ENVIRONMENT=staging` on staging and `PUBLIC_SENTRY_ENVIRONMENT=production` on production; set `PUBLIC_SENTRY_RELEASE=vX.Y.Z` to the deployed GitHub tag.
 
 ## Verify configuration without leaking secrets
 
@@ -40,10 +40,10 @@ Check these boundaries in order:
 5. **Browser delivery** — use browser developer tools to check for blocked requests to the Sentry ingest endpoint, restrictive content-security policies, or network failures.
 6. **Server delivery** — inspect application logs for outbound network or DNS failures. The server must be able to reach Sentry's ingest endpoint.
 7. **Sampling** — tracing uses a `0.1` sample rate, so not every request becomes a trace. Error events are separate from trace sampling.
-8. **Release identity** — GitHub release automation creates release metadata only. It does not send application events and does not enable the runtime SDK.
+8. **Release identity** — GitHub release automation creates release metadata only. It does not send application events or enable the runtime SDK. The running app must receive `PUBLIC_SENTRY_RELEASE`, and its value must match the published `vX.Y.Z` tag.
 
 ## Privacy and security behavior
 
-The SDK is configured with conservative data collection: user information, cookies, request/response headers and bodies, URL query parameters, database query data, queue data, and stack-frame variables are disabled. Source maps are not uploaded by the release workflow.
+The SDK is configured with conservative data collection: user information, cookies, request/response headers and bodies, URL query parameters, database query data, queue data, and stack-frame variables are disabled. The authenticated Sentry release workflow uploads source maps during its build.
 
-Keep `SENTRY_AUTH_TOKEN` in GitHub repository or organization secrets only. Do not add it to the production server unless a separately authorized deployment tool requires it.
+Keep `SENTRY_AUTH_TOKEN` in GitHub repository or organization secrets only. Do not add it to the production server unless a separately authorized deployment tool requires it. Discord alerts use the Sentry issue tags `environment`, `release`, `transaction`, `url`, and `level`; if a tag is absent, inspect the event details because Sentry only renders tags present on that event.
