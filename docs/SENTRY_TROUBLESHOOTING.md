@@ -1,5 +1,7 @@
 # Sentry production troubleshooting
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production environment](PRODUCTION_ENVIRONMENT.md) · [Production runbook](PRODUCTION_RUNBOOK.md)
+
 ## Symptom: the Sentry dashboard is empty
 
 The most common cause is that the production server does not define `PUBLIC_SENTRY_DSN`. This application initializes both the browser and server Sentry SDKs from that variable. An empty or missing DSN intentionally disables event delivery, so the application can run normally while the Sentry project receives nothing.

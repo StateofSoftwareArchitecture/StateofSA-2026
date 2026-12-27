@@ -1,5 +1,7 @@
 # Production deployment runbook
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production environment](PRODUCTION_ENVIRONMENT.md) · [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)
+
 This application is a SvelteKit Node server packaged by `Containerfile`. The image contains the compiled application and production dependencies; deployment configuration is supplied at runtime by the hosting platform.
 
 ## Before deploying

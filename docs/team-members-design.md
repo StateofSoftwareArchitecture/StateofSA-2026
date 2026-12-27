@@ -1,5 +1,7 @@
 # Team Members CRUD Design
 
+[Documentation index](README.md) · [Team member and administrator flow](TEAM_MEMBER_ADMIN_FLOW.md)
+
 - Store `{ id, name, bio }` documents in MongoDB collection `teamMembers`.
 - Expose public `GET /api/team`; expose admin-only `POST /api/team`, `PUT /api/team/:id`, and `DELETE /api/team/:id`.
 - Seed three fictional text-only members when the collection is empty for local verification.

@@ -1,5 +1,7 @@
 # Local Container Bootstrap
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production runbook](PRODUCTION_RUNBOOK.md)
+
 This repository includes a production SvelteKit image and a Compose stack with MongoDB. The app is exposed at `http://127.0.0.1:4177/`.
 
 - [Application README](../README.md)

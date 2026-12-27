@@ -1,5 +1,7 @@
 # Production environment variables
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production runbook](PRODUCTION_RUNBOOK.md) · [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)
+
 The production server must receive these variables through the hosting platform's environment settings. Do not commit a production `.env` file or put secrets in the image, Compose file, logs, or source control.
 
 ## Required runtime configuration

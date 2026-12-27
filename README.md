@@ -103,9 +103,12 @@ The full product requirements are documented in [specs/001-survey-platform/spec.
 
 ## Documentation
 
+Browse the [documentation index](docs/README.md) for the recommended reading order.
+
 - [Changelog](CHANGELOG.md) — generated from conventional commits with Git Cliff
 - [Contributing guide](docs/CONTRIBUTING.md) — local setup, pull-request expectations, and optional Sentry MCP access
 - [Local container bootstrap](docs/LOCAL_CONTAINER_BOOTSTRAP.md) — Docker, Podman, and nerdctl development stack
+- [Release guide](docs/RELEASES.md) — version bumps, release branches, and automation
 - [Production environment](docs/PRODUCTION_ENVIRONMENT.md) — production variables, secrets, and deployment checklist
 - [Production runbook](docs/PRODUCTION_RUNBOOK.md) — container contract, smoke checks, release deployment, rollback, and operational behavior
 - [Sentry troubleshooting](docs/SENTRY_TROUBLESHOOTING.md) — diagnose missing events and dashboard configuration
