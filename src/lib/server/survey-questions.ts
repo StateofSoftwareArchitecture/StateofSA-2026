@@ -6,7 +6,7 @@ import { normalizeSurveyOptions, type SurveyQuestion } from '../survey/model';
 import { retiredQuestionStatus } from './admin-documents';
 import { listCategories } from './categories';
 
-type SurveyCategory = { name: string; skippable: boolean; hidden: boolean; retired: boolean };
+type SurveyCategory = { name: string; skippable: boolean; skipButtonText?: string; hidden: boolean; retired: boolean };
 
 export function toParticipantQuestion(document: Record<string, unknown>, categories: ReadonlyMap<string, SurveyCategory>, locale: Locale = 'en'): (SurveyQuestion & { status?: string }) | null {
 	const categoryId = typeof document.categoryId === 'string' ? document.categoryId.trim() : '';
@@ -17,6 +17,7 @@ export function toParticipantQuestion(document: Record<string, unknown>, categor
 		id: String(document.id),
 		category: category?.hidden ? translationsFor(locale).surveyUi.uncategorizedQuestionGroup : category?.name ?? normalizedCategoryName,
 		categoryId: categoryId || undefined,
+		categorySkipButtonText: category?.skipButtonText,
 		type: document.type as SurveyQuestion['type'],
 		prompt: localizedText(document.prompt, locale) ?? String(document.prompt ?? ''),
 		description: localizedText(document.description, locale),
@@ -29,7 +30,7 @@ export function toParticipantQuestion(document: Record<string, unknown>, categor
 		maxLength: document.maxLength as number | undefined,
 		numericOnly: document.numericOnly as boolean | undefined,
 		page: document.page as number | undefined,
-		skippable: category?.skippable ?? (document.skippable === true),
+		skippable: category?.skippable === true,
 		showWhen: document.showWhen as SurveyQuestion['showWhen'],
 		skipWhen: document.skipWhen as SurveyQuestion['skipWhen'],
 		status: document.status as string | undefined
@@ -42,6 +43,7 @@ export async function surveyCategoriesFor(database: Parameters<typeof listCatego
 		const value = {
 			name: category.name,
 			skippable: category.skippable,
+			skipButtonText: category.skipButtonText,
 			hidden: isProtectedCategory(category),
 			retired: isRetiredCategory(category)
 		};

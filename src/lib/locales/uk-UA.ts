@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'Краща мапа архітектурних практик починається з вашого досвіду.',
 	previewIntroSummary: 'Короткий показовий огляд рушія опитування. Налаштовані виробниче опитування, соціальний вхід і база відповідей не підключені в цьому прототипі.',
 	introSummary: 'Перегляньте відповіді перед надсиланням до сервісу опитувань.',
+	questionsLanguageNotice: 'Наразі запитання опитування доступні англійською. Перекладені запитання плануються для опитування наступного року.',
 	introTime: 'Близько 20 хвилин',
 	introQuestions: 'Згруповано за категоріями',
 	introPrivacyTitle: 'Як обробляються відповіді',
@@ -87,6 +88,12 @@ export const surveyUi = {
 	familiarityInterested: 'Цікавить',
 	familiarityPositive: 'Позитивний досвід',
 	familiarityNegative: 'Негативний досвід',
+	familiarityNeverHeardNotInterestedDescription: 'Раніше не чув(-ла) про це й не хочу дізнаватися більше.',
+	familiarityNeverHeardInterestedDescription: 'Раніше не чув(-ла) про це, але хотів(-ла) би дізнатися більше.',
+	familiarityHeardNotInterestedDescription: 'Знаю про це, але не планую досліджувати чи використовувати.',
+	familiarityHeardInterestedDescription: 'Знаю про це й хотів(-ла) би дослідити чи використовувати.',
+	familiarityUsedPositiveDescription: 'Використовував(-ла) це й мав(-ла) позитивний досвід.',
+	familiarityUsedNegativeDescription: 'Використовував(-ла) це й мав(-ла) негативний досвід.',
 	leftScaleLabel: 'Зовсім ні',
 	rightScaleLabel: 'Дуже сильно',
 	progressLabel: 'Виконання опитування',
@@ -177,6 +184,9 @@ export const surveyQuestions: SurveyQuestion[] = [
 ];
 
 export const adminUi = {
+	categorySkipButtonText: 'Текст кнопки пропуску',
+	categorySkipButtonTextPlaceholder: 'Пропустити цю категорію',
+	categorySkipButtonTextHelp: 'Залиште порожнім, щоб використати текст за замовчуванням.',
 	pageTitle: 'Адміністративний робочий простір', productName: 'State of Software Architecture', administratorFallback: 'Адміністратор',
 	databaseConnected: 'Підключено до бази даних', savedToDatabase: 'Зміни збережено в базі даних', savingToDatabase: 'Збереження в базі даних…', saving: 'Збереження…', working: 'Опрацювання…', publishing: 'Публікування…', importing: 'Імпорт…', removing: 'Видалення…', resultsStatus: 'Надсилань ще немає', workspaceLabel: 'Адміністрування',
 	navOverview: 'Огляд', navUsers: 'Користувачі й доступ', navQuestions: 'Рушій запитань', navCategories: 'Категорії', navAnswers: 'Центральні відповіді', navResults: 'Результати й експорт',

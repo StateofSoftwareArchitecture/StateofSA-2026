@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'A better map of architecture practice starts with your experience.',
 	previewIntroSummary: 'A short, representative walkthrough of the survey engine. The configured production survey, social sign-in, and response database are not connected in this prototype.',
 	introSummary: 'Review your responses before sending them to the survey service.',
+	questionsLanguageNotice: "Survey questions are currently available in English. Translated questions are planned for next year's survey.",
 	introTime: 'About 20 minutes',
 	introQuestions: 'Grouped by category',
 	introPrivacyTitle: 'How responses are handled',
@@ -87,6 +88,12 @@ export const surveyUi = {
 	familiarityInterested: 'Interested',
 	familiarityPositive: 'Positive experience',
 	familiarityNegative: 'Negative experience',
+	familiarityNeverHeardNotInterestedDescription: 'I am interested in learning more about this.',
+	familiarityNeverHeardInterestedDescription: 'I am not interested in learning more about this.',
+	familiarityHeardNotInterestedDescription: 'I am interested in using this in the future.',
+	familiarityHeardInterestedDescription: 'I am not interested in using this in the future.',
+	familiarityUsedPositiveDescription: 'My experience using this was positive.',
+	familiarityUsedNegativeDescription: 'My experience using this was negative.',
 	leftScaleLabel: 'Not at all',
 	rightScaleLabel: 'A great deal',
 	progressLabel: 'Survey completion',
@@ -231,6 +238,9 @@ export const surveyQuestions: SurveyQuestion[] = [
 ];
 
 export const adminUi = {
+	categorySkipButtonText: 'Skip button text',
+	categorySkipButtonTextPlaceholder: 'Skip this category',
+	categorySkipButtonTextHelp: 'Leave blank to use the default skip text.',
 	pageTitle: 'Admin workspace',
 	productName: 'State of Software Architecture',
 	administratorFallback: 'Administrator',

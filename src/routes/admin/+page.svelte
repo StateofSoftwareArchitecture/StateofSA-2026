@@ -157,6 +157,7 @@ import {
 	let localChanges = $state(false);
 	let newCategoryName = $state('');
 	let categoryNameEdits = $state<Record<string, string>>({});
+	let categorySkipButtonEdits = $state<Record<string, string>>({});
 	let categoryBusy = $state('');
 	let categoryMutationPending = $state(false);
 	let categoryMutationQueued = $state(false);
@@ -414,6 +415,47 @@ import {
 
 	function categoryEditName(category: AdminCategory): string {
 		return categoryNameEdits[category.id] ?? category.name;
+	}
+
+	function categorySkipButtonText(category: AdminCategory): string {
+		return categorySkipButtonEdits[category.id] ?? category.skipButtonText ?? '';
+	}
+
+	async function saveCategorySkipButtonText(category: AdminCategory, text: string) {
+		const skipButtonText = text.trim();
+		if (skipButtonText === (category.skipButtonText ?? '')) {
+			categorySkipButtonEdits[category.id] = skipButtonText;
+			return;
+		}
+		if (adminState.locked || categoryMutationPending || categoryMutationQueued || questionMutationPending) {
+			categorySkipButtonEdits[category.id] = category.skipButtonText ?? '';
+			feedback = t.lockedMessage;
+			return;
+		}
+		categoryBusy = `skip-label-${category.id}`;
+		try {
+			await persist.enqueue(async () => {
+				categoryMutationPending = true;
+				try {
+					const result = await categoryRequest<{ category: AdminCategory }>(`/api/admin/categories/${encodeURIComponent(category.id)}`, {
+						method: 'PATCH',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ skipButtonText })
+					});
+					const updatedCategory = categoryWithCount(result.category, category.questionCount ?? 0);
+					categories = categories.map((item) => item.id === category.id ? updatedCategory : item);
+					categorySkipButtonEdits[category.id] = updatedCategory.skipButtonText ?? '';
+				} finally {
+					categoryMutationPending = false;
+				}
+			});
+			feedback = t.categoryUpdated;
+		} catch (cause) {
+			categorySkipButtonEdits[category.id] = category.skipButtonText ?? '';
+			feedback = cause instanceof Error ? cause.message : t.categorySaveFailure;
+		} finally {
+			categoryBusy = '';
+		}
 	}
 
 	function categoryIsProtected(category: AdminCategory): boolean {
@@ -1471,7 +1513,10 @@ import {
 													<small>{t.categoryHiddenFromParticipants} · {categoryReservedHint(category)}</small>
 												</div>
 											{:else}
-												<label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} />
+												<div class="category-edit-fields">
+													<label class="sr-only" for={`category-name-${category.id}`}>{t.categoryName}: {category.name}</label><input class="category-inline-input" id={`category-name-${category.id}`} value={categoryEditName(category)} onchange={(event) => categoryNameEdits[category.id] = event.currentTarget.value} disabled={adminState.locked || categoryBusy === `rename-${category.id}`} />
+													<label class="category-skip-label-field" for={`category-skip-label-${category.id}`}><span>{t.categorySkipButtonText}: {category.name}</span><input class="category-inline-input" id={`category-skip-label-${category.id}`} value={categorySkipButtonText(category)} placeholder={t.categorySkipButtonTextPlaceholder} maxlength="80" onchange={(event) => { categorySkipButtonEdits[category.id] = event.currentTarget.value; void saveCategorySkipButtonText(category, event.currentTarget.value); }} disabled={adminState.locked || questionMutationPending || Boolean(categoryBusy)} aria-busy={categoryBusy === `skip-label-${category.id}`} /><small>{t.categorySkipButtonTextHelp}</small></label>
+												</div>
 											{/if}
 										</td>
 										<td>{category.displayPosition + 1}</td>
@@ -1636,7 +1681,7 @@ import {
 	.question-admin-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(330px,.82fr); align-items:start; gap:12px; }.question-list-panel,.question-editor,.flow-panel { background:#11171d; border:1px solid rgba(197,198,199,.13); min-width:0; }.list-heading,.question-admin-row { display:grid; grid-template-columns:minmax(0,1fr) 120px 108px 90px 70px; align-items:center; }.list-heading { min-height:34px; padding:0 12px; color:#829096; text-transform:uppercase; letter-spacing:.1em; font-size:8px; border-bottom:1px solid rgba(197,198,199,.12); }.question-admin-row { min-height:66px; padding:7px 10px; border-bottom:1px solid rgba(197,198,199,.1); gap:8px; }.question-admin-row:last-child { border-bottom:0; }.question-admin-row.chosen { background:rgba(102,252,241,.045); box-shadow:inset 2px 0 #66fcf1; }.question-admin-row:hover { background:rgba(197,198,199,.025); }.question-row-main { display:flex; align-items:center; gap:10px; min-width:0; padding:5px 0; border:0; background:none; color:inherit; text-align:left; cursor:pointer; }.question-order { color:#66fcf1; font-size:10px; }.question-row-text { min-width:0; }.question-row-text strong,.question-row-text small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.question-row-text strong { color:#fff; font-size:10px; font-weight:600; }.question-row-text small { color:#829096; font-size:8px; margin-top:4px; }.category-cell,.type-cell { color:#aab4b7; font-size:9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.question-status { display:inline-flex; align-items:center; width:max-content; padding:4px 6px; border:1px solid rgba(197,198,199,.16); color:#adb7ba; font-size:8px; }.question-status.published { color:#66fcf1; border-color:rgba(102,252,241,.2); }.question-status.draft { color:#e4d8a4; border-color:rgba(228,216,164,.22); }.question-status.retired { color:#9ca4a7; }.question-status.publication-live { color:#66fcf1; border-color:rgba(102,252,241,.25); background:rgba(102,252,241,.05); }.question-status.publication-new { color:#a6e3a1; border-color:rgba(166,227,161,.3); background:rgba(166,227,161,.06); }.question-status.publication-changed { color:#e4d8a4; border-color:rgba(228,216,164,.32); background:rgba(228,216,164,.06); }.question-status.publication-removing { color:#e1a89b; border-color:rgba(225,168,155,.32); background:rgba(225,168,155,.06); }.question-status.publication-draft { color:#aab4b7; border-style:dashed; }.question-status.publication-retired { color:#9ca4a7; opacity:.7; }.publication-banner { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:12px 0; padding:10px 12px; border:1px solid rgba(228,216,164,.28); background:rgba(228,216,164,.06); color:#e4d8a4; font-size:11px; }.publication-banner.clean { border-color:rgba(102,252,241,.22); background:rgba(102,252,241,.04); color:#9fe7e2; }.editor-heading .question-status { margin-top:6px; }	.row-actions { display:flex; justify-content:flex-end; gap:2px; }.row-actions button,.icon-button { width:28px; height:28px; display:grid; place-items:center; border:1px solid transparent; background:none; color:#9aa6aa; cursor:pointer; }.row-actions button:hover:not(:disabled),.icon-button:hover:not(:disabled) { color:#66fcf1; border-color:rgba(102,252,241,.25); }.row-actions button:disabled,.icon-button:disabled { opacity:.3; cursor:not-allowed; }.category-row-actions { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; width:100%; }.category-row-actions button { width:auto; min-height:36px; height:auto; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:6px 10px; white-space:normal; text-align:left; }.retired-row { opacity:.56; }.question-editor { padding:16px; display:grid; gap:8px; }.editor-heading { display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid rgba(197,198,199,.13); margin-bottom:4px; }.editor-heading h2 { color:#fff; font-size:14px; margin:5px 0 0; }.question-editor > label,.editor-two-col label,.editor-label-row .field-label { display:block; color:#b8c2c5; font-size:9px; text-transform:uppercase; letter-spacing:.08em; }.question-editor textarea,.question-editor input:not([type=checkbox]),.question-editor select { width:100%; }.question-editor textarea { resize:vertical; }.editor-two-col { display:grid; grid-template-columns:1fr 1fr; gap:9px; }.editor-two-col > div { min-width:0; }.check-setting { display:flex !important; align-items:center; gap:8px; min-height:34px; padding:5px 0; cursor:pointer; }.check-setting input { accent-color:#66fcf1; }.check-setting span { color:#c5c6c7; text-transform:none; letter-spacing:0; }.editor-label-row { display:flex; justify-content:space-between; align-items:center; margin-top:4px; }.text-action { display:inline-flex; align-items:center; gap:5px; border:0; background:none; color:#66fcf1; font-size:9px; cursor:pointer; }.text-action:disabled { opacity:.4; cursor:not-allowed; }.editor-help { color:#829096; font-size:9px; margin:0; }.option-editor-row { display:grid; grid-template-columns:minmax(0, 1fr) minmax(110px, .7fr) auto 75px 28px; align-items:center; gap:5px; }.detail-toggle { display:flex; align-items:center; gap:4px; font-size:9px; color:#b8c2c5; white-space:nowrap; cursor:pointer; }.detail-toggle input { accent-color:#66fcf1; }.option-editor-row input { min-width:0; }.danger-action:hover:not(:disabled),.retire-action { color:#e1a89b; }.editor-lock { display:flex; align-items:center; gap:7px; color:#e1a89b; font-size:9px; margin:0; }.validation-issues { display:flex; align-items:flex-start; gap:7px; color:#e1a89b; font-size:9px; }.validation-issues :global(svg) { flex:none; }.editor-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:12px; border-top:1px solid rgba(197,198,199,.12); }.editor-actions .action-button { white-space:normal; text-align:center; }
 	.flow-panel { padding:20px; }.flow-start,.flow-end { display:flex; align-items:center; justify-content:center; gap:10px; width:max-content; margin:0 auto; padding:10px 15px; border:1px solid rgba(102,252,241,.32); color:#66fcf1; font-size:10px; }.flow-start span { font-size:9px; }.flow-end { border-color:rgba(197,198,199,.2); color:#9aa4a7; margin-top:0; }.flow-item { max-width:760px; margin:0 auto; }.flow-connector { height:30px; display:flex; justify-content:center; }.flow-connector span { border-left:1px solid #45a29e; height:100%; }.flow-connector.optional-connector span { border-left-style:dotted; }.flow-connector.branch-connector span { border-left:2px dashed #66fcf1; }.flow-node { display:grid; grid-template-columns:34px minmax(0,1fr) auto 58px; gap:12px; align-items:center; padding:14px; border:1px solid rgba(197,198,199,.16); background:#151d24; }.flow-node-index { color:#66fcf1; font-size:10px; }.flow-node-copy { min-width:0; }.flow-node-meta { display:flex; flex-wrap:wrap; gap:8px; color:#66fcf1; text-transform:uppercase; letter-spacing:.08em; font-size:8px; }.flow-node-meta span + span { color:#9ca8ac; }.flow-node h3 { color:#fff; font-size:12px; line-height:1.3; margin:7px 0 4px; }.flow-node small { color:#829096; font-size:8px; }.flow-legend { display:flex; justify-content:center; flex-wrap:wrap; gap:20px; margin-top:20px; color:#9aa6aa; font-size:9px; }.flow-legend span { display:flex; align-items:center; gap:7px; }.flow-legend i { width:20px; border-top:1px solid #45a29e; }.flow-legend i.dotted-line { border-top-style:dotted; }.flow-legend i.branch-line { border-top:2px dashed #66fcf1; }.question-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; color:#849197; font-size:9px; }.question-footer > div { display:flex; gap:8px; }
 	.answer-create { display:flex; gap:8px; padding:14px 16px 0; }.answer-create input { flex:1; min-width:0; }.answer-create .action-button { flex:none; }.answer-create + .table-toolbar { border-top:1px solid rgba(197,198,199,.13); margin-top:14px; }.answer-inline-input { min-width:160px; }
-	.category-create { display:flex; gap:8px; padding:14px 16px; border-bottom:1px solid rgba(197,198,199,.13); }.category-create input { flex:1; min-width:0; }.category-create .action-button { flex:none; }.category-inline-input { width:min(360px,100%); }
+	.category-create { display:flex; gap:8px; padding:14px 16px; border-bottom:1px solid rgba(197,198,199,.13); }.category-create input { flex:1; min-width:0; }.category-create .action-button { flex:none; }.category-inline-input { width:min(360px,100%); }.category-edit-fields { display:grid; justify-items:start; gap:7px; }.category-skip-label-field { display:grid; gap:3px; color:#9ca8ac; font-size:9px; }.category-skip-label-field small { font-size:8px; }
 	.results-overview { display:grid; grid-template-columns:minmax(240px,.75fr) minmax(0,1.25fr); gap:12px; }.result-context h2,.result-empty h2 { margin:8px 0 12px; }.result-context > p:not(.eyebrow),.result-empty > p { color:#9ca8ac; font-size:11px; line-height:1.6; }.result-meta { display:flex; justify-content:space-between; border-top:1px solid rgba(197,198,199,.13); padding:12px 0; font-size:10px; }.result-meta strong { color:#fff; }.result-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:250px; }.result-chart { width:100%; height:85px; display:flex; align-items:end; gap:10px; border-bottom:1px solid rgba(197,198,199,.14); margin-bottom:22px; }.result-chart span { flex:1; height:6%; background:rgba(102,252,241,.25); }.result-chart span:nth-child(2) { height:12%; }.result-chart span:nth-child(3) { height:9%; }.result-chart span:nth-child(4) { height:18%; }.result-chart span:nth-child(5) { height:4%; }.export-actions { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-top:14px; padding:20px; background:#11171d; border:1px solid rgba(197,198,199,.13); }.export-actions h2 { margin:0 0 7px; }.export-actions p { color:#89969b; font-size:10px; margin:0; }.export-actions > div:last-child { display:flex; flex-wrap:wrap; gap:8px; }
 	:global(.admin-content :focus-visible),:global(.admin-workspace button:focus-visible),:global(.admin-workspace a:focus-visible),:global(.admin-workspace input:focus-visible),:global(.admin-workspace select:focus-visible),:global(.admin-workspace textarea:focus-visible) { outline:2px solid #66fcf1; outline-offset:2px; }
 	.survey-publication-panel { margin-top:14px; }.survey-publication-panel > p { max-width:760px; margin:14px 0; color:#9ca8ac; font-size:11px; line-height:1.6; }.survey-publication-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px 14px; padding-top:14px; border-top:1px solid rgba(197,198,199,.13); }.survey-publication-controls > label { grid-column:1 / -1; color:#aeb7ba; font-size:10px; }.survey-publication-controls > input { width:min(260px,100%); color-scheme:dark; }.survey-publication-actions { grid-column:2; grid-row:2 / span 2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }

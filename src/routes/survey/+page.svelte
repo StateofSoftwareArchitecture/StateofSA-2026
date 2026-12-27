@@ -45,9 +45,17 @@
 		positive: t.familiarityPositive,
 		negative: t.familiarityNegative
 	}));
+	const familiaritySubDescriptions = $derived<Record<string, string>>({
+		'never-heard.not-interested': t.familiarityNeverHeardNotInterestedDescription,
+		'never-heard.interested': t.familiarityNeverHeardInterestedDescription,
+		'heard.not-interested': t.familiarityHeardNotInterestedDescription,
+		'heard.interested': t.familiarityHeardInterestedDescription,
+		'used.positive': t.familiarityUsedPositiveDescription,
+		'used.negative': t.familiarityUsedNegativeDescription
+	});
 
 	type Stage = 'intro' | 'survey' | 'review' | 'complete';
-	type SurveySection = { id: string; categoryKey: string; title: string; total: number };
+	type SurveySection = { id: string; categoryKey: string; title: string; total: number; skipButtonText?: string };
 	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
 	let previewSource = $state<'admin' | 'invite'>(initialSurveyData.previewSource ?? 'admin');
 	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
@@ -140,7 +148,7 @@
 			const categoryKey = categoryFor(question);
 			let section = sectionByCategory.get(categoryKey);
 			if (!section) {
-				section = { id: categoryKey, categoryKey, title: categoryKey, total: 0 };
+				section = { id: categoryKey, categoryKey, title: categoryKey, total: 0, skipButtonText: question.categorySkipButtonText };
 				sectionByCategory.set(categoryKey, section);
 				sections.push(section);
 			}
@@ -162,6 +170,10 @@
 		const min = question.min ?? 1;
 		const max = question.max ?? 5;
 		return Array.from({ length: max - min + 1 }, (_, index) => index + min);
+	}
+
+	function familiaritySubDescription(optionId: string, subOptionId: string): string {
+		return familiaritySubDescriptions[`${optionId}.${subOptionId}`] ?? '';
 	}
 
 	function startSurvey() {
@@ -314,6 +326,18 @@
 		return Math.max(0, activeSections.findIndex((section) => section.categoryKey === categoryFor(question)));
 	}
 
+	function handleSurveySubmit(event: SubmitEvent) {
+		event.preventDefault();
+		advance();
+	}
+
+	function handleSurveyKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.defaultPrevented) return;
+		if (event.target instanceof HTMLTextAreaElement) return;
+		event.preventDefault();
+		(event.currentTarget as HTMLFormElement).requestSubmit();
+	}
+
 	function advance() {
 		validationVisible = true;
 		const invalid = validatePage(currentQuestions, answers);
@@ -331,7 +355,6 @@
 			currentPage += 1;
 			validationVisible = false;
 			scrollProgress = 0;
-			window.scrollTo({ top: 0, behavior: 'smooth' });
 			return;
 		}
 		const allInvalid = validatePage(visibleQuestions, answers);
@@ -514,6 +537,7 @@
 				<p>{routeMode === 'preview' ? t.previewPrivacy : t.introPrivacy}</p>
 				<div class="privacy-rule"></div>
 				<p class="prototype-notice">{routeMode === 'preview' ? t.draftPreviewNotice : t.participantNotice}</p>
+				<p class="prototype-notice" role="note">{t.questionsLanguageNotice}</p>
 			</aside>
 		</div>
 	{:else if stage === 'survey'}
@@ -537,20 +561,25 @@
 				<span class="sr-only" aria-live="polite">{t.questionPosition}: {Math.round(scrollProgress)}%</span>
 			</aside>
 			<div class="question-column">
-				<div class="section-intro">
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<form novalidate onsubmit={handleSurveySubmit} onkeydown={handleSurveyKeydown}>
+					{#if currentPage === 0}<p class="prototype-notice question-language-notice" role="note">{t.questionsLanguageNotice}</p>{/if}
+					<div class="section-intro">
 					<p class="eyebrow">{t.categoryPosition.replace('{current}', String(activeSections.length === 0 ? 0 : currentPage + 1)).replace('{total}', String(activeSections.length))}</p>
-					<h1>{currentSection?.title ?? ''}</h1>
+					<div class="section-heading">
+						<h1>{currentSection?.title ?? ''}</h1>
+						{#if currentSection && categoryIsSkippable()}
+							<div class="category-skip">
+								{#if currentCategoryHasSkippedAnswers}<p class="skipped-notice" role="status">{t.skipStatus}</p>{/if}
+								{#if currentCategoryHasOpenQuestions || !currentCategoryHasSkippedAnswers}
+									<button class="category-skip-button" type="button" onclick={skipCurrentCategory}>{currentSection.skipButtonText || t.categorySkip}</button>
+								{:else}
+									<button class="category-skip-button" type="button" onclick={answerCurrentCategory}>{t.categoryUnskip}</button>
+								{/if}
+							</div>
+						{/if}
+					</div>
 					<p>{t.questionCount.replace('{count}', String(currentSectionProgress?.total ?? currentSection?.total ?? 0))}</p>
-					{#if currentSection && categoryIsSkippable()}
-						<div class="category-skip">
-							{#if currentCategoryHasSkippedAnswers}<p class="skipped-notice" role="status">{t.skipStatus}</p>{/if}
-							{#if currentCategoryHasOpenQuestions || !currentCategoryHasSkippedAnswers}
-								<button class="category-skip-button" type="button" onclick={skipCurrentCategory}>{t.categorySkip}</button>
-							{:else}
-								<button class="category-skip-button" type="button" onclick={answerCurrentCategory}>{t.categoryUnskip}</button>
-							{/if}
-						</div>
-					{/if}
 				</div>
 				{#if invalidIds.length > 0}
 					<div class="validation-summary" role="alert" aria-live="assertive">
@@ -581,7 +610,7 @@
 											<input id={`${question.id}-${option.id}`} type="radio" name={question.id} value={option.id} checked={answers[question.id]?.value === option.id} onchange={() => updateAnswer(question.id, { status: 'answered', value: option.id })} />
 											<span class="custom-radio"></span><span>{option.label}</span><span class="choice-indicator" aria-hidden="true">↗</span>
 										</label>
-										{#if option.hasDetail && answers[question.id]?.value === option.id}
+										{#if selectedOptionWithDetail(question)?.id === option.id}
 											{@render detailInput(question)}
 										{/if}
 									{/each}
@@ -629,7 +658,10 @@
 											{#if answers[question.id]?.value === option.id}
 												<div class="sub-answer-list" aria-label={`${option.label} follow-up`}>
 													{#each option.subOptions ?? [] as subOption (subOption.id)}
-														<label class="sub-answer" for={`${question.id}-${option.id}-${subOption.id}`}><input id={`${question.id}-${option.id}-${subOption.id}`} type="radio" name={`${question.id}-sub`} checked={answers[question.id]?.subValue === subOption.id} onchange={() => updateFamiliaritySub(question, option.id, subOption.id)} /><span>{subOption.label}</span></label>
+														<div class="sub-answer-option">
+															<label class="sub-answer" for={`${question.id}-${option.id}-${subOption.id}`}><input id={`${question.id}-${option.id}-${subOption.id}`} type="radio" name={`${question.id}-sub`} aria-describedby={`${question.id}-${option.id}-${subOption.id}-description`} checked={answers[question.id]?.subValue === subOption.id} onchange={() => updateFamiliaritySub(question, option.id, subOption.id)} /><span>{subOption.label}</span></label>
+															<p class="sub-answer-description" id={`${question.id}-${option.id}-${subOption.id}-description`}>{familiaritySubDescription(option.id, subOption.id)}</p>
+														</div>
 													{/each}
 												</div>
 											{/if}
@@ -668,8 +700,9 @@
 					<button class="quiet-button" type="button" onclick={goBack}>← {t.back}</button>
 					{#if routeMode === 'preview'}<a class="quiet-button" href={previewSource === 'admin' ? '/admin' : '/'}>← {previewSource === 'admin' ? t.backToAdministration : t.returnToPublicSite}</a>{/if}
 					<span>{t.sectionProgress.replace('{done}', String(currentSectionProgress?.done ?? 0)).replace('{total}', String(currentSectionProgress?.total ?? 0))}</span>
-					<button class="button primary" type="button" onclick={advance}>{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
+					<button class="button primary" type="submit">{currentPage === activeSections.length - 1 ? t.review : t.continue} <span aria-hidden="true">→</span></button>
 				</div>
+				</form>
 			</div>
 		</div>
 	{:else if stage === 'review'}
@@ -719,23 +752,23 @@
 	.intro-copy h1, .review-screen h1, .completion-screen h1 { color: #fff; font-size: clamp(46px, 6vw, 78px); line-height: 1.02; letter-spacing: -.04em; margin: 16px 0 22px; max-width: 780px; }
 	.intro-summary { max-width: 640px; font-size: 18px; }.intro-facts { display: flex; gap: 24px; color: #66fcf1; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; margin: 32px 0; }
 	.intro-privacy { border-left: 1px solid #45a29e; padding: 8px 0 8px 24px; max-width: 390px; }.intro-privacy p { font-size: 13px; }.privacy-rule { border-top: 1px solid rgba(197,198,199,.16); margin: 24px 0; }.prototype-notice { color: #c5c6c7; font-size: 12px; }
-	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover, .category-skip-button:hover { color: #66fcf1; }.category-skip-button { background: none; border: 1px solid rgba(197,198,199,.3); color: #c5c6c7; cursor: pointer; font-size: 11px; padding: 9px 12px; }.survey-intro .button { min-width: 210px; }
+	.button { min-height: 48px; }.quiet-button { background: none; border: 0; color: #c5c6c7; cursor: pointer; font-weight: 700; padding: 10px 0; }.quiet-button:hover { color: #66fcf1; }.category-skip-button { min-height: 42px; background: rgba(102,252,241,.08); border: 1px solid #66fcf1; color: #66fcf1; cursor: pointer; font-size: 12px; font-weight: 700; padding: 9px 16px; }.category-skip-button:hover { background: rgba(102,252,241,.16); }.category-skip-button:focus-visible { outline: 2px solid #66fcf1; outline-offset: 3px; }.survey-intro .button { min-width: 210px; }
 	.survey-progress-header { max-width: 1180px; margin: 0 auto; padding: 32px 0 24px; border-bottom: 1px solid rgba(197,198,199,.16); }.progress-copy { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }.progress-copy strong { color: #66fcf1; font-size: 13px; }.overall-progress { height: 3px; background: rgba(197,198,199,.18); margin: 12px 0 28px; }.overall-progress span { height: 100%; background: #66fcf1; display: block; transition: width .2s ease; }
 	.section-progress { display: flex; flex-wrap: wrap; gap: 12px 28px; }.section-step { display: flex; flex: 1 1 220px; min-width: 180px; align-items: center; gap: 12px; opacity: .48; }.section-step.active, .section-step.complete { opacity: 1; }.step-number { color: #66fcf1; font-size: 11px; }.section-step strong, .section-step small { display: block; }.section-step strong { color: #fff; font-size: 13px; }.section-step small { font-size: 10px; }
-	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:nth-of-type(2) { margin: 0; }.category-skip { display: grid; justify-items: start; gap: 10px; margin-top: 18px; }.category-skip .skipped-notice { margin: 0; }.skipped-question { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }.question-list { display: grid; gap: 18px; }
+	.survey-workspace { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 36px; padding-top: 56px; }.question-ruler { position: sticky; top: 20px; align-self: start; height: 240px; display: flex; gap: 12px; align-items: center; }.ruler-track { height: 180px; width: 2px; background: rgba(197,198,199,.18); position: relative; }.ruler-track span { position: absolute; top: 0; left: 0; right: 0; background: #66fcf1; }.ruler-label { color: #66fcf1; font-size: 11px; writing-mode: vertical-rl; }.question-column { min-width: 0; }.section-intro { padding-bottom: 30px; }.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }.section-intro h1 { color: #fff; font-size: clamp(38px, 5vw, 58px); margin: 12px 0; letter-spacing: -.04em; }.section-intro > p:nth-of-type(2) { margin: 0; }.category-skip { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 18px; text-align: right; }.category-skip .skipped-notice { margin: 0; }.skipped-question { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }.question-list { display: grid; gap: 18px; }
 	.question-card { background: #1f2833; border: 1px solid rgba(197,198,199,.15); padding: clamp(22px, 4vw, 38px); scroll-margin-top: 28px; }.question-card.invalid { border-color: #ef9b8d; }.question-card.skipped { border-style: dashed; }.question-card:focus { outline: 2px solid #66fcf1; outline-offset: 3px; }
 	.question-card-head { display: grid; grid-template-columns: 42px minmax(0,1fr) auto auto; gap: 16px; align-items: start; }.question-number { color: #66fcf1; font-size: 12px; padding-top: 4px; }.question-heading h2 { color: #fff; font-size: clamp(19px, 2vw, 25px); margin: 6px 0 10px; line-height: 1.2; letter-spacing: 0; }.question-heading p { font-size: 13px; margin: 0; max-width: 680px; }.question-tags { display: flex; flex-wrap: wrap; gap: 8px; }.question-tags span { color: #66fcf1; text-transform: uppercase; letter-spacing: .12em; font-size: 9px; }.question-tags span + span { color: #c5c6c7; }.requirement-tag { border: 1px solid rgba(197,198,199,.24); padding: 4px 7px; color: #c5c6c7; white-space: nowrap; text-transform: uppercase; font-size: 9px; letter-spacing: .1em; }.requirement-tag.required-tag { color: #66fcf1; border-color: rgba(102,252,241,.35); }
 	.choice-list, .familiarity-list, .scale-fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }.choice-row { min-height: 56px; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid rgba(197,198,199,.16); cursor: pointer; margin-top: 8px; position: relative; }.choice-row:hover { border-color: #45a29e; background: rgba(69,162,158,.08); }.choice-row input, .scale-choice input, .sub-answer input { position: absolute; opacity: 0; }.custom-radio, .custom-check { width: 18px; height: 18px; border: 1px solid #c5c6c7; flex: 0 0 auto; display: grid; place-items: center; }.custom-radio { border-radius: 50%; }.choice-row input:checked + .custom-radio { border-color: #66fcf1; }.choice-row input:checked + .custom-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #66fcf1; }.choice-row input:checked + .custom-check { border-color: #66fcf1; background: #66fcf1; }.choice-row input:checked + .custom-check::after { content: '✓'; color: #0b0c10; font-size: 12px; font-weight: 900; }.choice-row input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 4px; }.choice-indicator { color: #66fcf1; margin-left: auto; opacity: 0; }.choice-row:hover .choice-indicator, .choice-row input:checked ~ .choice-indicator { opacity: 1; }
 	.control-hint { color: #c5c6c7; font-size: 12px; margin: 24px 0 10px; }.inline-message { color: #66fcf1; font-size: 12px; }.detail-label { display: block; margin: 12px 0 6px 48px; font-size: 12px; }.detail-input { margin-left: 48px; width: calc(100% - 48px) !important; }
 	.scale-fieldset { margin-top: 32px; }.scale-labels { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 12px; }.scale-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }.scale-choice { cursor: pointer; }.scale-choice span { border: 1px solid rgba(197,198,199,.2); min-height: 54px; display: grid; place-items: center; color: #fff; }.scale-choice input:checked + span { background: #66fcf1; color: #0b0c10; border-color: #66fcf1; }.scale-choice input:focus-visible + span { outline: 2px solid #66fcf1; outline-offset: 3px; }
-	.familiarity-option { border-bottom: 1px solid rgba(197,198,199,.15); padding-bottom: 10px; }.familiarity-option .choice-row { border: 0; }.sub-answer-list { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px 47px; }.sub-answer { position: relative; cursor: pointer; border: 1px solid rgba(197,198,199,.22); padding: 7px 12px; font-size: 12px; }.sub-answer input:checked + span { color: #66fcf1; }.sub-answer:has(input:checked) { border-color: #45a29e; }.sub-answer input:focus-visible + span { outline: 2px solid #66fcf1; }
+	.familiarity-option { border-bottom: 1px solid rgba(197,198,199,.15); padding-bottom: 10px; }.familiarity-option .choice-row { border: 0; }.sub-answer-list { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px 47px; }.sub-answer-option { flex: 1 1 180px; }.sub-answer { position: relative; display: inline-flex; cursor: pointer; border: 1px solid rgba(197,198,199,.22); padding: 7px 12px; font-size: 12px; }.sub-answer input:checked + span { color: #66fcf1; }.sub-answer:has(input:checked) { border-color: #45a29e; }.sub-answer input:focus-visible + span { outline: 2px solid #66fcf1; }.sub-answer-description { margin: 5px 4px 0; color: #aeb8bd; font-size: 11px; line-height: 1.45; }
 	.text-input { display: block; width: 100%; min-height: 52px; border: 1px solid rgba(197,198,199,.24); background: #0b0c10; color: #fff; padding: 13px 15px; margin-top: 26px; }.text-input:focus { border-color: #66fcf1; outline: 2px solid rgba(102,252,241,.22); }.essay-input { min-height: 160px; resize: vertical; }.number-input { max-width: 220px; }.select-input { max-width: 460px; }.currency-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; align-items: flex-start; }.currency-amount { flex: 0 1 220px; margin-top: 0; }.input-footer { text-align: right; font-size: 10px; margin-top: 7px; }.directions-box { display: flex; gap: 14px; align-items: flex-start; margin-top: 26px; border-left: 2px solid #66fcf1; padding: 14px 18px; background: rgba(11,12,16,.45); }.directions-box > span { border: 1px solid #66fcf1; width: 20px; height: 20px; text-align: center; color: #66fcf1; font-size: 12px; }.directions-box p { margin: 0; font-size: 13px; }.skipped-notice { padding: 18px; margin-top: 24px; border: 1px dashed rgba(197,198,199,.32); font-size: 13px; }
 	.question-card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 14px; border-top: 1px solid rgba(197,198,199,.12); }.answer-state { color: #66fcf1; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }.validation-summary { border-left: 3px solid #ef9b8d; background: rgba(239,155,141,.08); padding: 14px 18px; margin-bottom: 18px; display: grid; gap: 4px; }.validation-summary strong { color: #fff; }.validation-summary span { font-size: 12px; }
 	.survey-controls { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 16px; margin-top: 24px; padding: 16px 20px; background: rgba(11,12,16,.96); border: 1px solid rgba(197,198,199,.16); z-index: 4; }.survey-controls > span { text-align: center; font-size: 11px; }.survey-controls .button { justify-self: end; min-width: 150px; }.survey-controls .quiet-button { justify-self: start; }
 	.review-screen, .completion-screen { max-width: 920px; margin: 0 auto; padding: clamp(48px, 8vw, 100px) 0; }.review-intro { max-width: 620px; font-size: 16px; margin-bottom: 40px; }.review-section { border-top: 1px solid rgba(197,198,199,.2); padding: 24px 0; }.review-section-head { display: flex; justify-content: space-between; align-items: center; }.review-section-head h2 { color: #fff; font-size: 27px; margin: 7px 0 18px; }.text-action { background: none; border: 0; color: #66fcf1; cursor: pointer; font-weight: 700; }.review-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; border-top: 1px solid rgba(197,198,199,.1); padding: 16px 0; }.review-answer p { margin: 0; font-size: 13px; }.review-answer strong { color: #fff; font-size: 13px; font-weight: 600; }.review-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 36px; }.review-screen > .prototype-notice { border-top: 1px solid rgba(197,198,199,.16); margin-top: 36px; padding-top: 18px; }
 	.completion-screen { max-width: 660px; text-align: center; }.completion-check { width: 62px; height: 62px; display: grid; place-items: center; border: 1px solid #66fcf1; border-radius: 50%; color: #66fcf1; font-size: 28px; margin: 0 auto 28px; }.completion-screen h1 { font-size: clamp(42px, 5vw, 64px); }.completion-screen > p:not(.eyebrow) { max-width: 520px; margin: 0 auto 32px; }.completion-id { display: flex; justify-content: space-between; gap: 18px; border-top: 1px solid rgba(197,198,199,.16); padding: 14px 4px; text-align: left; font-size: 12px; }.completion-id strong { color: #66fcf1; overflow-wrap: anywhere; }.completion-actions { display: flex; justify-content: center; align-items: center; gap: 26px; margin-top: 30px; }
 	@media (max-width: 800px) { .survey-shell { padding-left: 20px; padding-right: 20px; }.survey-intro { grid-template-columns: 1fr; gap: 40px; }.intro-privacy { max-width: none; }.survey-workspace { grid-template-columns: 34px minmax(0,1fr); gap: 14px; }.question-ruler { height: 180px; }.ruler-track { height: 130px; }.section-step { gap: 7px; }.section-step small { display: none; }.survey-controls { grid-template-columns: auto 1fr auto; padding: 12px; }.survey-controls .button { min-width: auto; padding: 0 14px; }.survey-controls > span { font-size: 9px; } }
-	@media (max-width: 520px) { .survey-topline { grid-template-columns: 1fr auto; }.survey-product-label { display: none; }.survey-intro { padding-top: 64px; }.intro-copy h1 { font-size: 48px; }.section-progress { gap: 8px; }.section-step { align-items: flex-start; flex-direction: column; }.section-step strong { font-size: 11px; }.question-card-head { grid-template-columns: 26px minmax(0,1fr) auto; gap: 8px; }.category-skip-button { grid-column: 3; justify-self: end; }.requirement-tag { grid-column: 2; justify-self: start; }.question-heading h2 { font-size: 19px; }.question-card { padding: 20px 16px; }.survey-workspace { grid-template-columns: 20px minmax(0,1fr); gap: 10px; }.question-ruler { gap: 6px; }.ruler-track { width: 1px; }.ruler-label { font-size: 9px; }.scale-options { gap: 4px; }.scale-choice span { min-height: 46px; }.review-answer { grid-template-columns: 1fr; gap: 6px; }.review-section-head { align-items: flex-start; gap: 12px; }.completion-actions { flex-direction: column; }.survey-controls > span { display: none; }.survey-controls { grid-template-columns: 1fr 1fr; }.survey-controls .button { grid-column: 2; }.survey-controls .quiet-button { grid-column: 1; grid-row: 1; } }
+	@media (max-width: 520px) { .survey-topline { grid-template-columns: 1fr auto; }.survey-product-label { display: none; }.survey-intro { padding-top: 64px; }.intro-copy h1 { font-size: 48px; }.section-progress { gap: 8px; }.section-step { align-items: flex-start; flex-direction: column; }.section-step strong { font-size: 11px; }.section-heading { align-items: flex-start; gap: 12px; }.category-skip { align-items: flex-end; flex-direction: column; max-width: 46%; }.question-card-head { grid-template-columns: 26px minmax(0,1fr) auto; gap: 8px; }.category-skip-button { grid-column: 3; justify-self: end; }.requirement-tag { grid-column: 2; justify-self: start; }.question-heading h2 { font-size: 19px; }.question-card { padding: 20px 16px; }.survey-workspace { grid-template-columns: 20px minmax(0,1fr); gap: 10px; }.question-ruler { gap: 6px; }.ruler-track { width: 1px; }.ruler-label { font-size: 9px; }.scale-options { gap: 4px; }.scale-choice span { min-height: 46px; }.review-answer { grid-template-columns: 1fr; gap: 6px; }.review-section-head { align-items: flex-start; gap: 12px; }.completion-actions { flex-direction: column; }.survey-controls > span { display: none; }.survey-controls { grid-template-columns: 1fr 1fr; }.survey-controls .button { grid-column: 2; }.survey-controls .quiet-button { grid-column: 1; grid-row: 1; } }
 	.waiting-screen { max-width:860px; min-height:56vh; margin:0 auto; padding:clamp(54px,9vw,112px) 0; }.waiting-screen h1 { max-width:760px; margin:16px 0 18px; color:#fff; font-size:clamp(42px,6vw,68px); line-height:1.04; }.waiting-summary { max-width:620px; color:#c5c6c7; font-size:16px; line-height:1.65; }.launch-date-block { display:grid; gap:7px; width:max-content; max-width:100%; margin:34px 0 28px; padding:16px 20px; border-left:2px solid #66fcf1; background:#151d24; }.launch-date-block span { color:#9ca8ac; font-size:10px; text-transform:uppercase; }.launch-date-block strong { color:#fff; font-size:18px; }.waiting-screen .button { display:inline-flex; align-items:center; min-height:42px; padding:0 14px; border:1px solid rgba(197,198,199,.24); color:#c5c6c7; text-decoration:none; }.waiting-screen .button:hover { border-color:#66fcf1; color:#66fcf1; }.preview-mode-banner { max-width:1180px; margin:18px auto 0; padding:10px 14px; border-left:2px solid #e4d8a4; background:rgba(228,216,164,.07); color:#e4d8a4; font-size:11px; }
 	@media (prefers-reduced-motion: reduce) { .overall-progress span { transition: none; } }
 </style>

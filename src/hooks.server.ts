@@ -10,7 +10,7 @@ const adminRoutes = new Set(['/admin', '/admin/team', '/api/admin/state', '/api/
 let demoAuthInitialization: Promise<void> | undefined;
 
 function ensureDemoAuthInitialized(): Promise<void> {
-	demoAuthInitialization ??= process.env.DEMO_AUTH === 'true' ? initializeDemoAccounts() : Promise.resolve();
+	demoAuthInitialization ??= process.env['DEMO_AUTH'] === 'true' ? initializeDemoAccounts() : Promise.resolve();
 	return demoAuthInitialization;
 }
 

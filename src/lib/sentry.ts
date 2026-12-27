@@ -20,9 +20,10 @@ function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | null {
 	return typeof message === 'string' && /^aborted$/i.test(message.trim()) ? null : event;
 }
 
-export function createSentryOptions(dsn: string | undefined) {
+export function createSentryOptions(dsn: string | undefined, environment?: string) {
 	return {
 		dsn,
+		environment,
 		tracesSampleRate: 0.1,
 		dataCollection,
 		beforeSend

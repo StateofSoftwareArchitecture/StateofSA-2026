@@ -30,6 +30,7 @@ export interface CategoryUpdateInput {
 	surveyId?: string;
 	displayPosition?: number;
 	skippable?: unknown;
+	skipButtonText?: unknown;
 }
 
 type Document = Record<string, unknown>;
@@ -76,6 +77,9 @@ function categoryFromDocument(document: Document): Category {
 		displayPosition: Number.isInteger(document.displayPosition) ? Number(document.displayPosition) : 0,
 		system: document.system === true,
 		skippable: document.skippable === true,
+		skipButtonText: typeof document.skipButtonText === 'string' && document.skipButtonText.trim()
+			? document.skipButtonText.trim()
+			: undefined,
 		normalizedName: typeof document.normalizedName === 'string'
 			? document.normalizedName
 			: normalizeCategoryKey(name)
@@ -606,14 +610,21 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 	if (input.skippable !== undefined && typeof input.skippable !== 'boolean') {
 		throw new CategoryValidationError('Category skippable flag must be boolean');
 	}
+	if (input.skipButtonText !== undefined && typeof input.skipButtonText !== 'string') {
+		throw new CategoryValidationError('Skip button text must be text');
+	}
+	if (typeof input.skipButtonText === 'string' && input.skipButtonText.trim().length > 80) {
+		throw new CategoryValidationError('Skip button text must be 80 characters or fewer');
+	}
 	if (
 		isProtectedCategory(existing)
-		&& (input.name !== undefined || input.displayPosition !== undefined || input.skippable !== undefined)
+		&& (input.name !== undefined || input.displayPosition !== undefined || input.skippable !== undefined || input.skipButtonText !== undefined)
 	) {
 		throw new CategoryProtectedError();
 	}
 
 	const renamedName = input.name !== undefined ? input.name.trim() : undefined;
+	const skipButtonText = typeof input.skipButtonText === 'string' ? input.skipButtonText.trim() : undefined;
 	const isRename = renamedName !== undefined && renamedName !== existing.name;
 	const skippabilityChanged = input.skippable !== undefined && input.skippable !== existing.skippable;
 	if (renamedName !== undefined) {
@@ -628,7 +639,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			normalizedName: normalizeCategoryKey(renamedName)
 		} : {}),
 		...(input.displayPosition !== undefined ? { displayPosition: input.displayPosition } : {}),
-		...(input.skippable !== undefined ? { skippable: input.skippable } : {})
+		...(input.skippable !== undefined ? { skippable: input.skippable } : {}),
+		...(skipButtonText ? { skipButtonText } : {})
 	};
 	const scopedFilter = { id: existing.id, surveyId: existing.surveyId };
 	let categoryWriters: string[] = [];
@@ -644,7 +656,10 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 				isRename
 					? { ...scopedFilter, deletingAt: { $exists: false }, activeWriters: { $gt: 0 } }
 					: scopedFilter,
-				{ $set: update }
+				{
+					$set: update,
+					...(input.skipButtonText !== undefined && !skipButtonText ? { $unset: { skipButtonText: '' } } : {})
+				}
 			);
 		} catch (cause) {
 			if (duplicateKey(cause)) throw new CategoryDuplicateError();
@@ -697,7 +712,8 @@ export async function updateCategory(database: CategoryDatabase, id: string, inp
 			normalizedName: String(update.normalizedName ?? existing.normalizedName),
 			name: String(update.name ?? existing.name),
 			displayPosition: Number(update.displayPosition ?? existing.displayPosition),
-			skippable: Boolean(update.skippable ?? existing.skippable)
+			skippable: Boolean(update.skippable ?? existing.skippable),
+			skipButtonText: skipButtonText || (input.skipButtonText !== undefined ? undefined : existing.skipButtonText)
 		};
 	} finally {
 		if (categoryWriters.length) await releaseCategoryWriters(database, categoryWriters, existing.surveyId);

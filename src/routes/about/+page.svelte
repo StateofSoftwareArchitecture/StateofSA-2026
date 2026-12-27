@@ -102,10 +102,6 @@
 		margin-bottom: 44px;
 	}
 
-	.team-section > .section-heading {
-		margin-bottom: 44px;
-	}
-
 	.member-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

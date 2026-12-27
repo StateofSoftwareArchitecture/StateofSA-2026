@@ -27,6 +27,7 @@ export const surveyUi = {
 	introTitle: 'Um mapa melhor da prática de arquitetura começa com a sua experiência.',
 	previewIntroSummary: 'Uma visão geral breve e representativa do mecanismo da pesquisa. A pesquisa de produção configurada, o login social e o banco de respostas não estão conectados neste protótipo.',
 	introSummary: 'Revise suas respostas antes de enviá-las ao serviço da pesquisa.',
+	questionsLanguageNotice: 'As perguntas da pesquisa estão disponíveis atualmente em inglês. As perguntas traduzidas estão planejadas para a pesquisa do próximo ano.',
 	introTime: 'Cerca de 20 minutos',
 	introQuestions: 'Agrupadas por categoria',
 	introPrivacyTitle: 'Como as respostas são tratadas',
@@ -87,6 +88,12 @@ export const surveyUi = {
 	familiarityInterested: 'Tenho interesse',
 	familiarityPositive: 'Experiência positiva',
 	familiarityNegative: 'Experiência negativa',
+	familiarityNeverHeardNotInterestedDescription: 'Não conhecia isso e não tenho interesse em saber mais.',
+	familiarityNeverHeardInterestedDescription: 'Não conhecia isso, mas gostaria de saber mais.',
+	familiarityHeardNotInterestedDescription: 'Conheço isso, mas não pretendo explorar nem usar.',
+	familiarityHeardInterestedDescription: 'Conheço isso e gostaria de explorar ou usar.',
+	familiarityUsedPositiveDescription: 'Já usei isso e tive uma experiência positiva.',
+	familiarityUsedNegativeDescription: 'Já usei isso e tive uma experiência negativa.',
 	leftScaleLabel: 'Nada',
 	rightScaleLabel: 'Muito',
 	progressLabel: 'Conclusão da pesquisa',
@@ -231,6 +238,9 @@ export const surveyQuestions: SurveyQuestion[] = [
 ];
 
 export const adminUi = {
+	categorySkipButtonText: 'Texto do botão de pular',
+	categorySkipButtonTextPlaceholder: 'Pular esta categoria',
+	categorySkipButtonTextHelp: 'Deixe em branco para usar o texto padrão.',
 	pageTitle: 'Área de administração',
 	productName: 'State of Software Architecture',
 	administratorFallback: 'Administrador',
