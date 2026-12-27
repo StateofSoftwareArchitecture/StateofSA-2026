@@ -1,5 +1,7 @@
 # Production environment variables
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production runbook](PRODUCTION_RUNBOOK.md) · [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)
+
 The production server must receive these variables through the hosting platform's environment settings. Do not commit a production `.env` file or put secrets in the image, Compose file, logs, or source control.
 
 ## Required runtime configuration
@@ -18,6 +20,7 @@ The production server must receive these variables through the hosting platform'
 | `OAUTH_LINKEDIN_CLIENT_SECRET` | If LinkedIn sign-in is enabled | LinkedIn OAuth client secret. Keep this server-only. |
 | `PUBLIC_SENTRY_DSN` | Yes for Sentry monitoring | Public Sentry DSN used by both browser and server SDK initialization. If it is empty or missing, Sentry is disabled and no events will appear in the project dashboard. |
 | `PUBLIC_SENTRY_ENVIRONMENT` | Yes when separating deployments | Sentry environment label, normally `production` for the production host and `staging` for the staging host. |
+| `PUBLIC_SENTRY_RELEASE` | Yes for release correlation | Sentry release name in the `vX.Y.Z` form, matching the GitHub release tag deployed to this host. |
 
 At least one OAuth provider must be configured for sign-in. Provider credentials are only offered when both the client ID and client secret are present. Register callbacks on the provider using the production host:
 
@@ -51,7 +54,25 @@ These are CI secrets, not production server variables:
 - `SENTRY_ORG` — Sentry organization slug.
 - `SENTRY_PROJECT` — Sentry project slug.
 
-The release workflow runs for published GitHub releases. It does not configure the running application. `PUBLIC_SENTRY_DSN` still must be configured on the production server.
+The release workflow runs for published GitHub releases. It does not configure the running application. `PUBLIC_SENTRY_DSN`, `PUBLIC_SENTRY_ENVIRONMENT`, and `PUBLIC_SENTRY_RELEASE` still must be configured on the production server.
+
+## Promotion and release flow
+
+Changes move through the repository in this order:
+
+```text
+feature/<name> -> staging -> main
+```
+
+Before a release, create `release/vX.Y.Z` from the intended staging state and set `package.json.version` to the same bare version (`X.Y.Z`). Open the normal pull request into `staging`; the release workflow rejects a release branch when its version does not match `package.json`.
+
+When a `release/vX.Y.Z` pull request is merged into `staging`, GitHub Actions:
+
+1. converts `CHANGELOG.md`'s `Unreleased` section into `[X.Y.Z]` and starts a new `Unreleased` section;
+2. publishes the GitHub release and `vX.Y.Z` tag;
+3. triggers the Sentry release workflow, which creates the matching Sentry release.
+
+Ordinary merges into `staging` or `main` regenerate the `Unreleased` section from conventional commits using Git Cliff. Do not edit generated changelog entries manually. Promote the resulting staging state to `main` through the normal pull request flow.
 
 ## Deployment checklist
 
@@ -59,7 +80,8 @@ The release workflow runs for published GitHub releases. It does not configure t
 2. Set `AUTH_BASE_URL` to the canonical HTTPS origin.
 3. Configure at least one OAuth provider and register its callback URL.
 4. Set `PUBLIC_SENTRY_DSN` if production monitoring is expected.
-5. Set `PUBLIC_SENTRY_ENVIRONMENT=production` for the production host.
-6. Keep `DEMO_AUTH=false`.
-7. Configure Resend variables only if launch email delivery is required.
-8. Restart or redeploy the application after changing environment variables; SvelteKit reads the Sentry settings at process startup.
+5. Set `PUBLIC_SENTRY_ENVIRONMENT=production`.
+6. Set `PUBLIC_SENTRY_RELEASE=vX.Y.Z` to the tag being deployed.
+7. Keep `DEMO_AUTH=false`.
+8. Configure Resend variables only if launch email delivery is required.
+9. Restart or redeploy the application after changing environment variables; SvelteKit reads the Sentry settings at process startup.

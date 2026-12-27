@@ -1,5 +1,7 @@
 # Contributing
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production runbook](PRODUCTION_RUNBOOK.md)
+
 Start with the [project README](../README.md) for the product overview, routes, environment variables, and standard checks.
 
 ## Local setup
@@ -54,8 +56,10 @@ Prefer read-only investigation. Do not resolve, delete, modify, or publish Sentr
 
 ## Documentation map
 
+- [Documentation index](README.md)
 - [README](../README.md)
 - [Local container bootstrap](LOCAL_CONTAINER_BOOTSTRAP.md)
+- [Release guide](RELEASES.md)
 - [Production environment](PRODUCTION_ENVIRONMENT.md)
 - [Production runbook](PRODUCTION_RUNBOOK.md)
 - [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)

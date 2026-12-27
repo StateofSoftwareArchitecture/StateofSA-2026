@@ -1,0 +1,47 @@
+name: Publish release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [staging]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out merged source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Install git-cliff
+        uses: taiki-e/install-action@v2.91.11
+        with:
+          tool: git-cliff
+
+      - name: Prepare versioned changelog
+        id: release
+        env:
+          GITHUB_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          tag="$(node scripts/release/prepare-release.mjs)"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit versioned changelog
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add CHANGELOG.md
+          git commit -m "chore(release): prepare ${{ steps.release.outputs.tag }}"
+          git push origin HEAD:staging
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh release create "$RELEASE_TAG" --target staging --title "$RELEASE_TAG" --notes "See CHANGELOG.md for the release notes."

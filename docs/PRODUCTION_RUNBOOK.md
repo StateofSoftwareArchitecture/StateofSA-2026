@@ -1,10 +1,13 @@
 # Production deployment runbook
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production environment](PRODUCTION_ENVIRONMENT.md) · [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)
+
 This application is a SvelteKit Node server packaged by `Containerfile`. The image contains the compiled application and production dependencies; deployment configuration is supplied at runtime by the hosting platform.
 
 ## Before deploying
 
-- Build from the commit intended for production.
+- Promote changes through `feature/<name> -> staging -> main`.
+- For a release, bump `package.json.version` before creating `release/vX.Y.Z`; the bare package version must equal the branch version.
 - Run `pnpm check`, `pnpm test`, and `pnpm build` in CI.
 - Configure the production variables in [PRODUCTION_ENVIRONMENT.md](PRODUCTION_ENVIRONMENT.md).
 - Use a managed MongoDB database or a separately persisted MongoDB service. Do not rely on the container filesystem for database persistence.
@@ -60,11 +63,17 @@ Email delivery is disabled when `EMAIL_PROVIDER` is empty. To enable Resend, set
 
 ## Sentry releases
 
-The application SDK sends events when `PUBLIC_SENTRY_DSN` is configured. A separate GitHub Actions workflow creates Sentry releases when a GitHub release is published using `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` repository secrets. Release automation does not configure the running server and does not replace `PUBLIC_SENTRY_DSN`.
+The application SDK sends events when `PUBLIC_SENTRY_DSN` is configured. Set `PUBLIC_SENTRY_ENVIRONMENT` to `staging` or `production` and set `PUBLIC_SENTRY_RELEASE` to the deployed GitHub tag, such as `v0.10.0`. Both browser and server events then carry the same environment and release identity.
 
-This integration intentionally does not upload source maps. Use the release workflow for release identity, and use the runtime DSN for event delivery.
+A merged `release/vX.Y.Z` pull request into `staging` runs the repository release workflow. It validates the branch against `package.json`, versions the generated changelog, publishes the `vX.Y.Z` GitHub release, and triggers the Sentry release workflow using `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` repository secrets. Release automation does not configure the running server and does not replace `PUBLIC_SENTRY_DSN`.
+
+After deployment, verify one controlled event in the Sentry project and confirm its `environment` and `release` values. Discord issue alerts include those values plus transaction, URL, and level tags where supported by the integration.
+
+The Sentry release workflow uploads source maps during its authenticated build, so production stack traces can resolve to source files. Use the release workflow for release identity and source maps, and use the runtime DSN for event delivery.
 
 ## Rollback
+
+If a published release must be rolled back, deploy the previous known-good image and set `PUBLIC_SENTRY_RELEASE` back to that release tag. Do not republish the same GitHub tag; record any corrective fix as a new semver release.
 
 1. Select the previous known-good image or commit.
 2. Restore the same runtime environment variables and database connection.

@@ -1,5 +1,7 @@
 # Local Container Bootstrap
 
+[Documentation index](README.md) · [Release guide](RELEASES.md) · [Production runbook](PRODUCTION_RUNBOOK.md)
+
 This repository includes a production SvelteKit image and a Compose stack with MongoDB. The app is exposed at `http://127.0.0.1:4177/`.
 
 - [Application README](../README.md)
@@ -64,10 +66,12 @@ Export the public DSN before starting Compose to enable error monitoring and tra
 
 ```bash
 export PUBLIC_SENTRY_DSN='https://public@example.ingest.sentry.io/123'
+export PUBLIC_SENTRY_ENVIRONMENT=local
+export PUBLIC_SENTRY_RELEASE=v0.10.0
 podman compose -p stateofsa-local -f compose.yml up -d
 ```
 
-`PUBLIC_SENTRY_DSN` is public configuration, not a secret. This integration intentionally does not upload source maps. Never print or commit secret values.
+`PUBLIC_SENTRY_DSN`, `PUBLIC_SENTRY_ENVIRONMENT`, and `PUBLIC_SENTRY_RELEASE` are public configuration, not secrets. Local builds do not upload source maps; the authenticated release workflow uploads them for published releases. Never print or commit secret values.
 
 ## Stop
 

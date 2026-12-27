@@ -12,5 +12,11 @@ export const variables = defineEnvVars({
 		static: false,
 		schema: (value) => value || undefined,
 		description: 'Sentry environment label, such as staging or production.'
+	},
+	PUBLIC_SENTRY_RELEASE: {
+		public: true,
+		static: false,
+		schema: (value) => value || undefined,
+		description: 'Sentry release identifier matching the vX.Y.Z deployment tag.'
 	}
 });

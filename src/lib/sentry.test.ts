@@ -3,10 +3,11 @@ import { createSentryOptions } from './sentry';
 
 describe('createSentryOptions', () => {
 	it('passes through the DSN and uses the fixed tracing sample rate', () => {
-		const options = createSentryOptions('https://public@example.ingest.sentry.io/123', 'staging');
+		const options = createSentryOptions('https://public@example.ingest.sentry.io/123', 'staging', 'v0.10.0');
 
 		expect(options.dsn).toBe('https://public@example.ingest.sentry.io/123');
 		expect(options.environment).toBe('staging');
+		expect(options.release).toBe('v0.10.0');
 		expect(options.tracesSampleRate).toBe(0.1);
 	});
 

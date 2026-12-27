@@ -1,6 +1,6 @@
 {
 	"name": "stateofsa-2026",
-	"version": "0.0.1",
+	"version": "0.10.0",
 	"private": true,
 	"packageManager": "pnpm@11.18.0",
 	"engines": {
@@ -19,8 +19,11 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"test": "vitest run",
 		"test:e2e": "playwright test",
+		"test:release": "node --test scripts/release/*.test.mjs",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"release:changelog": "node scripts/release/update-unreleased.mjs",
+		"release:prepare": "node scripts/release/prepare-release.mjs"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.66.1",

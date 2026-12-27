@@ -1,5 +1,7 @@
 # Team Member and Administrator Flow
 
+[Documentation index](README.md) · [Contributing](CONTRIBUTING.md)
+
 This document explains how an authenticated user becomes an account, how an administrator publishes that person in the public team section, and how the Gravatar avatar is resolved.
 
 > **Deployment prerequisite:** The bio formatting, `/about#team` placement, removal of `/team`, initials fallback, and Gravatar behavior described here are delivered by PR #43. Merge and deploy PR #43 before using those portions of this guide. The administrator/OAuth and team CRUD flow is the baseline behavior on `staging`.
