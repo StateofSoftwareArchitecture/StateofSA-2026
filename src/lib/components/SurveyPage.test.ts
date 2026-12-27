@@ -249,7 +249,7 @@ it('shows the detail input after selecting a radio option that requests customiz
 	expect(screen.getByLabelText('Add a short detail')).toBeTruthy();
 });
 
-it('shows built-in familiarity choices and only the selected choice’s follow-ups', async () => {
+it('shows localized descriptions for each familiarity follow-up under its selected main choice', async () => {
 	renderPreview([
 		{ id: 'familiarity', category: 'Outlook', type: 'familiarity', prompt: 'Familiarity', required: true }
 	], [{ id: 'outlook', name: 'Outlook', skippable: false }]);
@@ -257,19 +257,28 @@ it('shows built-in familiarity choices and only the selected choice’s follow-u
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
 	const group = screen.getByRole('group', { name: 'Familiarity' });
 	expect(within(group).getAllByRole('radio')).toHaveLength(3);
+	expect(within(group).queryByText('I am interested in learning more about this.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Never heard of it' }));
 	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
+	expect(within(group).getByText('I am interested in learning more about this.')).toBeTruthy();
+	expect(within(group).getByText('I am not interested in learning more about this.')).toBeTruthy();
 	expect(within(group).queryByRole('radio', { name: 'Positive experience' })).toBeNull();
+	expect(within(group).queryByText('I am interested in using this in the future.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Heard of it' }));
 	expect(within(group).getByRole('radio', { name: 'Not interested' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Interested' })).toBeTruthy();
+	expect(within(group).getByText('I am interested in using this in the future.')).toBeTruthy();
+	expect(within(group).getByText('I am not interested in using this in the future.')).toBeTruthy();
+	expect(within(group).queryByText('I am interested in learning more about this.')).toBeNull();
 
 	await fireEvent.click(within(group).getByRole('radio', { name: 'Used it' }));
 	expect(within(group).getByRole('radio', { name: 'Positive experience' })).toBeTruthy();
 	expect(within(group).getByRole('radio', { name: 'Negative experience' })).toBeTruthy();
+	expect(within(group).getByText('My experience using this was positive.')).toBeTruthy();
+	expect(within(group).getByText('My experience using this was negative.')).toBeTruthy();
 	expect(within(group).queryByRole('radio', { name: 'Interested' })).toBeNull();
 });
 
@@ -427,14 +436,16 @@ it('goes to the review page when the last category is skipped', async () => {
 		data: {
 			routeMode: 'preview',
 			expectedLaunchDate: '',
-			questions: [{ id: 'only', category: 'Only category', type: 'shortText', prompt: 'Only question', required: true, skippable: true, page: 0 }],
+			questions: [{ id: 'only', category: 'Only category', categorySkipButtonText: 'Skip onboarding', type: 'shortText', prompt: 'Only question', required: true, skippable: true, page: 0 }],
 			categories: [{ id: 'only-category', name: 'Only category', skippable: true }],
 			isAuthenticated: true
 		}
 	} as never);
 
 	await fireEvent.click(screen.getByRole('button', { name: /open draft preview/i }));
-	await fireEvent.click(screen.getByRole('button', { name: /skip.*categor/i }));
+	const skipButton = screen.getByRole('button', { name: 'Skip onboarding' });
+	expect(skipButton.className).toContain('category-skip-button');
+	await fireEvent.click(skipButton);
 
 	expect(screen.getByRole('heading', { level: 1, name: /review/i })).toBeTruthy();
 	expect(screen.getByText('Only question')).toBeTruthy();

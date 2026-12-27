@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import iconTile from '#lib/assets/icon logo transparency-02.png';
-	import icePanelSponsor from '#lib/assets/icepanel_logo.png';
+	import icePanelSponsor from '#lib/assets/icepanel-Logo-White.svg';
 	import { getLocaleContext } from '../lib/locales/context.svelte';
 	import { translationsFor } from '../lib/locales';
 

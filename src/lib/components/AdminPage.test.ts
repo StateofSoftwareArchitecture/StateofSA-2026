@@ -9,6 +9,7 @@ type Category = {
 	displayPosition: number;
 	system: boolean;
 	skippable?: boolean;
+	skipButtonText?: string;
 	questionCount?: number;
 };
 
@@ -318,6 +319,26 @@ it('hides configurable options and removes legacy options when changing a questi
 		await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
 		const body = JSON.parse(String((callsFor(fetchMock, 'PATCH')[0]![1] as RequestInit).body)) as { skippable: boolean };
 		expect(body).toEqual({ skippable: true });
+	});
+
+	it('saves custom category skip button text', async () => {
+		const categories = [uncategorized, category('practice', 'Practice', 1, true)];
+		const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).endsWith('/categories/practice') && init?.method === 'PATCH') {
+				return Promise.resolve(response({ category: { ...categories[1], skipButtonText: 'Skip practice' } }));
+			}
+			return Promise.resolve(response());
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		renderAdmin(pageData({ categories }));
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Categories' }));
+		const input = screen.getByLabelText(/Skip button text: Practice/);
+		await fireEvent.change(input, { target: { value: 'Skip practice' } });
+
+		await waitFor(() => expect(callsFor(fetchMock, 'PATCH')).toHaveLength(1));
+		const body = JSON.parse(String((callsFor(fetchMock, 'PATCH')[0]![1] as RequestInit).body)) as { skipButtonText: string };
+		expect(body).toEqual({ skipButtonText: 'Skip practice' });
 	});
 
 	it('shows both reserved categories as hidden and disables their configuration controls', async () => {

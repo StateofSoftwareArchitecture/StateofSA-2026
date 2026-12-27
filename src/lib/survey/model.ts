@@ -104,6 +104,7 @@ export interface SurveyQuestion {
 	id: string;
 	category: string;
 	categoryId?: string;
+	categorySkipButtonText?: string;
 	retiredFromCategoryId?: string;
 	retiredFromCategory?: string;
 	type: QuestionType;

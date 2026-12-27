@@ -29,9 +29,9 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 	try {
 		const database = await getDatabase();
 		await ensureCategories(database, defaultSurveyId);
-		let body: { name?: unknown; displayPosition?: unknown; skippable?: unknown } | null;
+		let body: { name?: unknown; displayPosition?: unknown; skippable?: unknown; skipButtonText?: unknown } | null;
 		try {
-			body = (await request.json()) as { name?: unknown; displayPosition?: unknown; skippable?: unknown } | null;
+			body = (await request.json()) as { name?: unknown; displayPosition?: unknown; skippable?: unknown; skipButtonText?: unknown } | null;
 		} catch {
 			return invalidPayload();
 		}
@@ -39,7 +39,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 			body === null ||
 			typeof body !== 'object' ||
 			Array.isArray(body) ||
-			(!Object.hasOwn(body, 'name') && !Object.hasOwn(body, 'displayPosition') && !Object.hasOwn(body, 'skippable'))
+			(!Object.hasOwn(body, 'name') && !Object.hasOwn(body, 'displayPosition') && !Object.hasOwn(body, 'skippable') && !Object.hasOwn(body, 'skipButtonText'))
 		) {
 			return invalidPayload();
 		}
@@ -47,6 +47,7 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		if (Object.hasOwn(body, 'name')) input.name = body.name;
 		if (Object.hasOwn(body, 'displayPosition')) input.displayPosition = body.displayPosition as number;
 		if (Object.hasOwn(body, 'skippable')) input.skippable = body.skippable;
+		if (Object.hasOwn(body, 'skipButtonText')) input.skipButtonText = body.skipButtonText;
 		const category = await updateCategory(database, params.id, input);
 		return json({ category });
 	} catch (cause) {

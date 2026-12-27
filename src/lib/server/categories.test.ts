@@ -345,6 +345,21 @@ describe('category CRUD', () => {
 		expect(collections.questions.documents[0]?.category).toBe('architecture');
 	});
 
+	it('stores, trims, and clears a category skip button label', async () => {
+		const { database, collections } = createDatabase();
+		const category = await createCategory(database as never, { surveyId, name: 'Practice' });
+
+		const updated = await updateCategory(database as never, category.id, { skipButtonText: '  Skip Practice  ' });
+		expect(updated.skipButtonText).toBe('Skip Practice');
+		expect(collections.categories.documents.find((document) => document.id === category.id)?.skipButtonText).toBe('Skip Practice');
+
+		const cleared = await updateCategory(database as never, category.id, { skipButtonText: '' });
+		expect(cleared.skipButtonText).toBeUndefined();
+		expect(collections.categories.documents.find((document) => document.id === category.id)).not.toHaveProperty('skipButtonText');
+		await expect(updateCategory(database as never, category.id, { skipButtonText: 'x'.repeat(81) }))
+			.rejects.toThrow('Skip button text must be 80 characters or fewer');
+	});
+
 	it('backfills legacy question references before renaming a category', async () => {
 		const category = { id: 'practice-id', surveyId, name: 'Practice', normalizedName: 'practice', displayPosition: 1, system: false };
 		const { database, collections } = createDatabase({
