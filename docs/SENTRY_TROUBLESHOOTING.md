@@ -17,7 +17,7 @@ After changing the variable:
 1. Save it in the production hosting platform's application environment settings.
 2. Restart or redeploy the application; changing the platform setting without restarting does not update the running process.
 3. Exercise a real browser route and a server request.
-4. Check the Sentry project selected by the DSN, including its environment and time range filters.
+4. Check the Sentry project selected by the DSN, including its environment and time range filters. Set `PUBLIC_SENTRY_ENVIRONMENT=staging` on staging and `PUBLIC_SENTRY_ENVIRONMENT=production` on production; without an explicit staging value, a production Node build reports staging traffic as `production`.
 
 ## Verify configuration without leaking secrets
 
