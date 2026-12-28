@@ -2,10 +2,11 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { getDatabase } from '../../lib/server/mongodb';
 import { setNotificationOptIn } from '../../lib/server/notification-preferences';
+import { localeCookieName, parseLocale, translationsFor } from '../../lib/locales';
 
 export const prerender = false;
 
-function localizedTitle(title: unknown): string {
+function localizedTitle(title: unknown, fallback: string): string {
 	if (typeof title === 'string') return title;
 	if (title && typeof title === 'object') {
 		const translations = title as Record<string, unknown>;
@@ -14,12 +15,13 @@ function localizedTitle(title: unknown): string {
 		const first = Object.values(translations).find((value): value is string => typeof value === 'string');
 		if (first) return first;
 	}
-	return 'Survey';
+	return fallback;
 }
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, cookies }) => {
 	if (!locals.user) redirect(303, '/login');
 
+	const profileUi = translationsFor(parseLocale(cookies.get(localeCookieName))).pageUi.profile;
 	const database = await getDatabase();
 	const [submissions, account] = await Promise.all([
 		database.collection('submissions').find({ accountId: locals.user.id }).sort({ submittedAt: -1 }).toArray(),
@@ -27,14 +29,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 	]);
 	const surveyIds = [...new Set(submissions.map((submission) => String(submission.surveyId)))];
 	const surveys = await database.collection('surveys').find({ id: { $in: surveyIds } }).toArray();
-	const surveyTitles = new Map(surveys.map((survey) => [String(survey.id), localizedTitle(survey.title)]));
+	const surveyTitles = new Map(surveys.map((survey) => [String(survey.id), localizedTitle(survey.title, profileUi.surveyTitleFallback)]));
 
 	return {
 		user: locals.user,
 		notificationOptIn: account?.notificationOptIn === true,
 		submissions: submissions.map((submission) => ({
 			id: String(submission.id),
-			surveyTitle: surveyTitles.get(String(submission.surveyId)) ?? 'Survey',
+			surveyTitle: surveyTitles.get(String(submission.surveyId)) ?? profileUi.surveyTitleFallback,
 			submittedAt: submission.submittedAt instanceof Date ? submission.submittedAt.toISOString() : String(submission.submittedAt),
 			responseCount:
 				submission.responses && typeof submission.responses === 'object'
@@ -59,8 +61,9 @@ export const actions: Actions = {
 		if (!locals.user) redirect(303, '/login');
 
 		const formData = await request.formData();
+		const profileUi = translationsFor(parseLocale(cookies.get(localeCookieName))).pageUi.profile;
 		if (formData.get('confirm') !== 'delete') {
-			return fail(400, { deleteError: 'Confirm that you want to permanently delete your profile.' });
+			return fail(400, { deleteError: profileUi.deleteConfirmationRequired });
 		}
 
 		const database = await getDatabase();
@@ -81,11 +84,11 @@ export const actions: Actions = {
 
 			const result = await database.collection('accounts').deleteOne({ id: accountId });
 			if (result.deletedCount !== 1) {
-				return fail(404, { deleteError: 'This profile could not be found. Sign in again and retry.' });
+				return fail(404, { deleteError: profileUi.profileNotFound });
 			}
 		} catch (cause) {
 			console.error('Permanent profile deletion failed', cause);
-			return fail(500, { deleteError: 'Profile deletion could not be completed. Sign in again and retry.' });
+			return fail(500, { deleteError: profileUi.deleteFailure });
 		}
 
 		cookies.delete('stateofsa_session', { path: '/' });
