@@ -33,6 +33,15 @@ describe('GET /unsubscribe', () => {
 		expect(unsubscribeByToken).not.toHaveBeenCalled();
 	});
 
+	it('uses the locale cookie for the confirmation page', async () => {
+		const response = await GET({
+			url: new URL('http://localhost/unsubscribe?token=opaque-token'),
+			cookies: { get: () => 'pt-BR' }
+		} as never);
+
+		expect(await response.text()).toContain('Confirmar cancelamento');
+	});
+
 	it('provides a same-origin POST confirmation endpoint', () => {
 		expect(POST).toBeTypeOf('function');
 	});
@@ -54,6 +63,20 @@ describe('GET /unsubscribe', () => {
 
 		expect(response.status).toBe(200);
 		expect(unsubscribeByToken).toHaveBeenCalledWith(database, 'opaque-token');
+	});
+
+	it('uses the locale cookie for the success page', async () => {
+		const response = await POST({
+			url: new URL('http://localhost:5173/unsubscribe'),
+			request: new Request('http://localhost:5173/unsubscribe', {
+				method: 'POST',
+				headers: { origin: 'http://localhost:5173', 'content-type': 'application/x-www-form-urlencoded' },
+				body: 'token=opaque-token'
+			}),
+			cookies: { get: () => 'pt-BR' }
+		} as never);
+
+		expect(await response.text()).toContain('Preferência de notificação atualizada');
 	});
 
 	it('rejects cross-origin unsubscribe POSTs without mutating consent', async () => {
