@@ -32,10 +32,14 @@
 
 	let { data }: PageProps = $props();
 	const initialSurveyData = untrack(() => data);
+	type Stage = 'intro' | 'survey' | 'review' | 'complete';
+	let stage = $state<Stage>('intro');
 	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
-	const translations = $derived(translationsFor(localeContext.locale));
+	const globalTranslations = $derived(translationsFor(localeContext.locale));
+	const surveyContentLocale = $derived(stage === 'intro' ? localeContext.locale : 'en');
+	const translations = $derived(translationsFor(surveyContentLocale));
 	const t = $derived(translations.surveyUi);
-	const commonUi = $derived(translations.commonUi);
+	const commonUi = $derived(globalTranslations.commonUi);
 	const familiarityOptions = $derived(getFamiliarityOptions({
 		neverHeard: t.familiarityNeverHeard,
 		heard: t.familiarityHeard,
@@ -54,14 +58,12 @@
 		'used.negative': t.familiarityUsedNegativeDescription
 	});
 
-	type Stage = 'intro' | 'survey' | 'review' | 'complete';
 	type SurveySection = { id: string; categoryKey: string; title: string; total: number; skipButtonText?: string };
 	let routeMode = $state<'waiting' | 'preview' | 'participant'>(initialSurveyData.routeMode);
 	let previewSource = $state<'admin' | 'invite'>(initialSurveyData.previewSource ?? 'admin');
 	let expectedLaunchDate = $state(initialSurveyData.expectedLaunchDate);
 	let activeQuestions = $state<SurveyQuestion[]>(initialSurveyData.questions);
 	const activeSections = $derived(createSections(activeQuestions));
-	let stage = $state<Stage>('intro');
 	let currentPage = $state(0);
 	let answers = $state<AnswerMap>({});
 	let participantId = $state('');
@@ -163,7 +165,7 @@
 		const date = new Date(`${expectedLaunchDate}T12:00:00`);
 		return Number.isNaN(date.getTime())
 			? t.launchDateNotAnnounced
-			: new Intl.DateTimeFormat(localeContext.locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
+			: new Intl.DateTimeFormat(surveyContentLocale, { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
 	}
 
 	function scaleValues(question: SurveyQuestion): number[] {
@@ -675,7 +677,7 @@
 							{:else if question.type === 'currency'}
 								<p class="control-hint">{t.currencyHint}</p>
 								<div class="currency-row">
-									<CurrencySelect id={`${question.id}-currency`} value={String(answers[question.id]?.value ?? '')} locale={localeContext.locale} labels={{ placeholder: t.currencyPlaceholder, noMatches: t.currencyNoMatches, clear: t.currencyClear }} onselect={(code) => changeCurrency(question, { code })} />
+									<CurrencySelect id={`${question.id}-currency`} value={String(answers[question.id]?.value ?? '')} locale={surveyContentLocale} labels={{ placeholder: t.currencyPlaceholder, noMatches: t.currencyNoMatches, clear: t.currencyClear }} onselect={(code) => changeCurrency(question, { code })} />
 									<label class="sr-only" for={`${question.id}-amount`}>{t.currencyAmountLabel}</label>
 									<input class="text-input currency-amount" id={`${question.id}-amount`} type="number" inputmode="decimal" autocomplete="off" maxlength={currencyAmountMaxLength} placeholder={t.currencyAmountPlaceholder} value={answers[question.id]?.amount ?? ''} oninput={(event) => changeCurrency(question, { amount: event.currentTarget.value })} />
 								</div>
