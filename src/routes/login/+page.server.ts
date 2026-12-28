@@ -1,26 +1,24 @@
 import { building } from '$app/env';
-import { error, redirect } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getAuth0ServerConfig, getConfiguredOAuthProviders, isSafeReturnPath } from '../../lib/server/auth';
 import { isLocalDemoRequest } from '../../lib/server/demo-auth';
-
-const errors: Record<string, string> = {
-	oauth_denied: 'Sign-in was cancelled or declined by the provider. You can try again.',
-	oauth_failed: 'The provider could not complete sign-in. Please try again.',
-	oauth_state: 'The sign-in request could not be verified. Please try again.',
-	account_inactive: 'This account is inactive. Contact the survey team for assistance.',
-	provider_unavailable: 'That sign-in provider is not configured. Choose another option.'
-};
-
-const messages: Record<string, string> = {
-	account_deleted: 'Your profile was permanently deleted. Completed survey responses were retained without an account link.'
-};
+import { localeCookieName, parseLocale, translationsFor } from '../../lib/locales';
 
 export const prerender = false;
 
-export const load: PageServerLoad = ({ locals, url, getClientAddress }) => {
+export const load: PageServerLoad = ({ locals, url, getClientAddress, cookies }) => {
 	if (locals.user) redirect(303, '/profile');
 
+	const authUi = translationsFor(parseLocale(cookies.get(localeCookieName))).pageUi.auth;
+	const errors: Record<string, string> = {
+		oauth_denied: authUi.errors.oauthDenied,
+		oauth_failed: authUi.errors.oauthFailed,
+		oauth_state: authUi.errors.oauthState,
+		account_inactive: authUi.errors.accountInactive,
+		provider_unavailable: authUi.errors.providerUnavailable
+	};
+	const messages: Record<string, string> = { account_deleted: authUi.messages.accountDeleted };
 	const searchParams = building ? new URLSearchParams() : url.searchParams;
 	const requestedReturnPath = searchParams.get('redirectTo') ?? undefined;
 	return {
