@@ -7,8 +7,9 @@ import { retiredQuestionStatus } from './admin-documents';
 import { listCategories } from './categories';
 
 type SurveyCategory = { name: string; skippable: boolean; skipButtonText?: string; hidden: boolean; retired: boolean };
+export type ParticipantQuestion = SurveyQuestion & { status?: string };
 
-export function toParticipantQuestion(document: Record<string, unknown>, categories: ReadonlyMap<string, SurveyCategory>, locale: Locale = 'en'): (SurveyQuestion & { status?: string }) | null {
+export function toParticipantQuestion(document: Record<string, unknown>, categories: ReadonlyMap<string, SurveyCategory>, locale: Locale = 'en'): ParticipantQuestion | null {
 	const categoryId = typeof document.categoryId === 'string' ? document.categoryId.trim() : '';
 	const normalizedCategoryName = normalizeQuestionCategory(document.category);
 	const category = categories.get(categoryId) ?? categories.get(normalizedCategoryName.toLowerCase());

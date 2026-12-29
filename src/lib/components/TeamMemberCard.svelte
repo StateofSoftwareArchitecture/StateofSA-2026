@@ -1,15 +1,18 @@
 <script lang="ts">
 	import { renderMarkdown } from '../markdown-adapter';
 	import type { TeamMember } from '../team';
+	import { getLocaleContext } from '../locales/context.svelte';
+	import { translationsFor } from '../locales';
 
-	const fallbackBio = 'No bio has been added yet.';
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const t = $derived(translationsFor(localeContext.locale).pageUi.team);
 
 	let { member }: { member: TeamMember } = $props();
 	const initials = $derived(member.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase());
 	let failedAvatarUrl = $state<string | undefined>();
 	const avatarUrl = $derived(member.avatarUrl);
 
-	let bioHtml = $derived(renderMarkdown(member.bio?.trim() ? member.bio : fallbackBio));
+	let bioHtml = $derived(renderMarkdown(member.bio?.trim() ? member.bio : t.noBio));
 
 	function handleAvatarError() {
 		failedAvatarUrl = member.avatarUrl;
