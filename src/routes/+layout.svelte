@@ -93,10 +93,12 @@
 		<img class="brand-logo" src={mainLogo} alt={commonUi.brandName} />
 	</div>
 	<div class="footer-links">
-		<a href="/about">{commonUi.about}</a>
-		<a href="/contact">{commonUi.contact}</a>
-		<a href="/survey">{commonUi.surveyPortal}</a>
-		{#if data.user?.roles.includes('admin')}<a href="/admin">{commonUi.administration}</a><a href="/admin/team">{commonUi.teamManagement}</a>{/if}
+		<a href="/about">About</a>
+		<a href="/contact">Contact</a>
+		<a href="/survey">Survey portal</a>
+		<a href="/privacy-policy">Privacy</a>
+		<a href="/terms-of-service">Terms</a>
+		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a><a href="/admin/team">Team management</a>{/if}
 	</div>
 	<p class="copyright">2026 {commonUi.brandName}</p>
 </footer>
