@@ -25,7 +25,7 @@ it('exposes Spanish and Ukrainian as enabled canonical options', () => {
 	render(LanguagePicker, { locale: 'en', onLocaleChange: vi.fn() });
 
 	expect(screen.getByRole('option', { name: 'ES' })).toBeTruthy();
-	expect(screen.getByRole('option', { name: 'UK-UA' })).toBeTruthy();
+	expect(screen.getByRole('option', { name: 'UK' })).toBeTruthy();
 	expect(screen.getByRole('option', { name: 'ES' }).getAttribute('disabled')).toBeNull();
-	expect(screen.getByRole('option', { name: 'UK-UA' }).getAttribute('disabled')).toBeNull();
+	expect(screen.getByRole('option', { name: 'UK' }).getAttribute('disabled')).toBeNull();
 });
