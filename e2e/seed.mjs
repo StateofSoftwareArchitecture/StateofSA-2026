@@ -4,6 +4,25 @@ const client = new MongoClient(process.env.MONGODB_URI);
 await client.connect();
 const database = client.db(process.env.MONGODB_DB);
 await database.dropDatabase();
+const publishedQuestion = {
+	id: 'e2e-question',
+	surveyId: 'main-survey',
+	status: 'published',
+	category: 'Context',
+	type: 'shortText',
+	prompt: { EN: 'What is your current role?' },
+	required: false,
+	page: 0,
+	displayPosition: 0
+};
+await database.collection('surveys').insertOne({
+	id: 'main-survey',
+	title: { EN: 'State of Software Architecture Survey' },
+	status: 'active',
+	expectedLaunchDate: '',
+	publishedQuestions: [publishedQuestion]
+});
+await database.collection('questions').insertOne(publishedQuestion);
 await database.collection('accounts').insertMany([
 	{
 		id: 'demo-staff',

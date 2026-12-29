@@ -35,6 +35,23 @@ test.describe('page navigation', () => {
 		for (const route of ['/profile', '/survey', '/profile/results/e2e-fixture']) await expectLoaded(page, route);
 	});
 
+	test('localizes the shell before the survey starts and keeps active survey content in English', async ({ page }) => {
+		await page.goto('/about', { waitUntil: 'networkidle' });
+		await page.context().addCookies([{ name: 'stateofsa-locale', value: 'pt-BR', url: new URL(page.url()).origin }]);
+
+		await page.goto('/auth/demo/participant?redirectTo=/survey', { waitUntil: 'networkidle' });
+		await expect(page.getByRole('button', { name: /Iniciar pesquisa/ })).toBeVisible();
+		await page.getByRole('button', { name: /Iniciar pesquisa/ }).click();
+
+		await expect(page.getByRole('button', { name: /Review answers/ })).toBeVisible();
+		await expect(page.locator('[placeholder="Type your response"]').first()).toBeVisible();
+
+		await page.goto('/about', { waitUntil: 'networkidle' });
+		await expect(page.getByText('em contexto.')).toBeVisible();
+		await page.goto('/contact', { waitUntil: 'networkidle' });
+		await expect(page.getByText('visão mais clara.')).toBeVisible();
+	});
+
 	test('loads admin pages after staff demo authentication', async ({ page }) => {
 		await page.goto('/auth/demo/staff?redirectTo=/admin', { waitUntil: 'networkidle' });
 		expect(new URL(page.url()).pathname).toBe('/admin');

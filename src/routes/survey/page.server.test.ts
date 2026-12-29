@@ -40,6 +40,7 @@ type SurveyRouteResult = {
 	routeMode: string;
 	previewSource?: string;
 	questions: Array<{ id: string; category?: string; prompt: string; skippable?: boolean }>;
+	locale: 'en' | 'pt-BR' | 'es' | 'uk-UA';
 };
 
 function setupDatabase() {
@@ -97,9 +98,10 @@ describe('survey publication route', () => {
 		};
 
 		expect(participant.questions[0]).toMatchObject({
-			prompt: 'Texto publicado',
-			options: [{ label: 'Sí' }]
+			prompt: 'Published text',
+			options: [{ label: 'Yes' }]
 		});
+		expect(participant.locale).toBe('es');
 	});
 
 	it('keeps preview=1 administrator-only before accessing survey data', async () => {
