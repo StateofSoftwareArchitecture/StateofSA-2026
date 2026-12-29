@@ -26,7 +26,7 @@ describe('profile deletion', () => {
 					headers: { 'content-type': 'application/x-www-form-urlencoded' },
 					body: 'confirm=delete'
 				}),
-				cookies: { delete: vi.fn() },
+				cookies: { delete: vi.fn(), get: () => undefined },
 				locals: { user: { id: 'account-1', email: 'user@example.com', name: 'User', roles: ['participant'] } }
 			} as never);
 		} catch {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { adminUi as enAdminUi, commonUi as enCommonUi, homeUi as enHomeUi, surveyQuestions as enQuestions, surveyUi as enSurveyUi } from './en';
-import { adminUi as esAdminUi, commonUi as esCommonUi, homeUi as esHomeUi, surveyQuestions as esQuestions, surveyUi as esSurveyUi } from './es';
-import { adminUi as ptAdminUi, commonUi as ptCommonUi, homeUi as ptHomeUi, surveyQuestions as ptQuestions, surveyUi as ptSurveyUi } from './pt-br';
-import { adminUi as ukAdminUi, commonUi as ukCommonUi, homeUi as ukHomeUi, surveyQuestions as ukQuestions, surveyUi as ukSurveyUi } from './uk-UA';
+import { adminUi as enAdminUi, commonUi as enCommonUi, homeUi as enHomeUi, pageUi as enPageUi, surveyQuestions as enQuestions, surveyUi as enSurveyUi } from './en';
+import { adminUi as esAdminUi, commonUi as esCommonUi, homeUi as esHomeUi, pageUi as esPageUi, surveyQuestions as esQuestions, surveyUi as esSurveyUi } from './es';
+import { adminUi as ptAdminUi, commonUi as ptCommonUi, homeUi as ptHomeUi, pageUi as ptPageUi, surveyQuestions as ptQuestions, surveyUi as ptSurveyUi } from './pt-br';
+import { adminUi as ukAdminUi, commonUi as ukCommonUi, homeUi as ukHomeUi, pageUi as ukPageUi, surveyQuestions as ukQuestions, surveyUi as ukSurveyUi } from './uk-UA';
 import { parseLocale, supportedLocales, translationsFor } from './index';
 
 function shapeOf(value: unknown): unknown {
@@ -29,9 +29,9 @@ describe('locale registry', () => {
 
 	it('keeps every locale dictionary structurally aligned with English', () => {
 		const catalogs = [
-			{ locale: 'pt-BR' as const, surveyUi: ptSurveyUi, questions: ptQuestions, adminUi: ptAdminUi, commonUi: ptCommonUi, homeUi: ptHomeUi },
-			{ locale: 'es' as const, surveyUi: esSurveyUi, questions: esQuestions, adminUi: esAdminUi, commonUi: esCommonUi, homeUi: esHomeUi },
-			{ locale: 'uk-UA' as const, surveyUi: ukSurveyUi, questions: ukQuestions, adminUi: ukAdminUi, commonUi: ukCommonUi, homeUi: ukHomeUi }
+			{ locale: 'pt-BR' as const, surveyUi: ptSurveyUi, questions: ptQuestions, adminUi: ptAdminUi, commonUi: ptCommonUi, homeUi: ptHomeUi, pageUi: ptPageUi },
+			{ locale: 'es' as const, surveyUi: esSurveyUi, questions: esQuestions, adminUi: esAdminUi, commonUi: esCommonUi, homeUi: esHomeUi, pageUi: esPageUi },
+			{ locale: 'uk-UA' as const, surveyUi: ukSurveyUi, questions: ukQuestions, adminUi: ukAdminUi, commonUi: ukCommonUi, homeUi: ukHomeUi, pageUi: ukPageUi }
 		];
 		for (const catalog of catalogs) {
 			expect(Object.keys(catalog.surveyUi)).toEqual(Object.keys(enSurveyUi));
@@ -41,12 +41,14 @@ describe('locale registry', () => {
 			expect(Object.keys(catalog.adminUi)).toEqual(Object.keys(enAdminUi));
 			expect(Object.keys(catalog.commonUi)).toEqual(Object.keys(enCommonUi));
 			expect(Object.keys(catalog.homeUi)).toEqual(Object.keys(enHomeUi));
+			expect(shapeOf(catalog.pageUi)).toEqual(shapeOf(enPageUi));
 			expect(translationsFor(catalog.locale)).toMatchObject({
 				surveyUi: catalog.surveyUi,
 				surveyQuestions: catalog.questions,
 				adminUi: catalog.adminUi,
 				commonUi: catalog.commonUi,
-				homeUi: catalog.homeUi
+				homeUi: catalog.homeUi,
+				pageUi: catalog.pageUi
 			});
 		}
 	});
@@ -60,9 +62,16 @@ describe('locale content', () => {
 		expect(ptHomeUi.takeSurvey).toBe('Responder à pesquisa');
 		expect(ptSurveyUi.startSurvey).not.toBe(enSurveyUi.startSurvey);
 		expect(ptHomeUi.takeSurvey).not.toBe(enHomeUi.takeSurvey);
+		expect(ptPageUi.about.lead).not.toBe(enPageUi.about.lead);
+		expect(ptPageUi.contact.lead).not.toBe(enPageUi.contact.lead);
 		expect(ptHomeUi.heroTitleLine1).toBe(enHomeUi.heroTitleLine1);
 		expect(ptHomeUi.heroTitleLine2).toBe(enHomeUi.heroTitleLine2);
 		expect(ptHomeUi.heroTitleLine3).toBe(enHomeUi.heroTitleLine3);
+		expect(ptPageUi.about.title).toContain('arquitetura');
+		expect(ptPageUi.auth.privacyNote).not.toBe(enPageUi.auth.privacyNote);
+		expect(ptPageUi.about.pageDescription).toContain('State of Software Architecture');
+		expect(ptPageUi.notFound.title).not.toBe(enPageUi.notFound.title);
+		expect(ptPageUi.notFound.returnHome).not.toBe(enPageUi.notFound.returnHome);
 	});
 
 	it('provides the survey language notice in every active locale', () => {

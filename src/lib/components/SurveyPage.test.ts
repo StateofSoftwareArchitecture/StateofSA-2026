@@ -2,8 +2,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 
-const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock('$app/navigation', () => ({ goto }));
+const localeState = vi.hoisted(() => ({ goto: vi.fn(), selectedLocale: 'en' as 'en' | 'pt-BR' | 'es' | 'uk-UA' }));
+const goto = localeState.goto;
+vi.mock('$app/navigation', () => ({ goto: localeState.goto }));
+vi.mock('../locales/context.svelte', () => ({
+	getLocaleContext: () => ({ locale: localeState.selectedLocale, setLocale: vi.fn() })
+}));
 
 import SurveyPage from '../../routes/survey/+page.svelte';
 import type { SurveyQuestion } from '../survey/model';
@@ -88,8 +92,21 @@ function renderPreview(previewQuestions: SurveyQuestion[] = questions, previewCa
 }
 
 afterEach(() => {
+	localeState.selectedLocale = 'en';
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+it('keeps the selected locale for the intro and switches active survey copy to English', async () => {
+	localeState.selectedLocale = 'pt-BR';
+	renderPreview();
+
+	await fireEvent.click(screen.getByRole('button', { name: /Abrir prévia do rascunho/ }));
+
+	expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
+	expect(screen.getByRole('heading', { level: 2, name: 'Category A first question' })).toBeTruthy();
+	expect(screen.getAllByPlaceholderText('Type your response').length).toBeGreaterThan(0);
+	expect(localeState.selectedLocale).toBe('pt-BR');
 });
 
 it('shows the survey language notice before the participant starts', () => {
