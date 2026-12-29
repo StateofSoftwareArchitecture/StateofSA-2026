@@ -1,6 +1,19 @@
+import { getFamiliarityOptions, getVisibleQuestions, normalizeSurveyOptions, validatePage, type Answer, type AnswerMap, type QuestionType, type SurveyQuestion } from '../survey/model';
+import { surveyUi } from '../locales/en';
+
 type Document = Record<string, unknown>;
 
 export const invalidSubmissionMessage = 'Invalid submission';
+
+const familiarityOptions = getFamiliarityOptions({
+	neverHeard: surveyUi.familiarityNeverHeard,
+	heard: surveyUi.familiarityHeard,
+	used: surveyUi.familiarityUsed,
+	notInterested: surveyUi.familiarityNotInterested,
+	interested: surveyUi.familiarityInterested,
+	positive: surveyUi.familiarityPositive,
+	negative: surveyUi.familiarityNegative
+});
 
 function isDocument(value: unknown): value is Document {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -77,29 +90,160 @@ function validateSelectedIds(selected: string[], question: Document, max: number
 	return max === undefined || selected.length <= max;
 }
 
-function validateMultiAnswer(question: Document, answer: unknown, max: number | undefined): boolean {
-	if (!isDocument(answer)) return false;
-	if (answer.status !== 'answered' && answer.status !== 'skipped') return false;
-	if (answer.status === 'skipped') return true;
+const questionTypes: readonly QuestionType[] = [
+	'directions', 'scale', 'multi', 'single', 'essay', 'shortText', 'numeric', 'familiarity', 'dropdown', 'currency'
+];
 
-	const selected = answer.value;
-	if (!Array.isArray(selected) || !selected.every((value): value is string => typeof value === 'string')) return false;
-	return validateSelectedIds(selected, question, max);
+function optionalNumber(value: unknown): number | undefined {
+	const unwrapped = unwrapLocalized(value);
+	if (unwrapped === undefined || unwrapped === null || unwrapped === '') return undefined;
+	const result = typeof unwrapped === 'number' ? unwrapped : typeof unwrapped === 'string' ? Number(unwrapped) : NaN;
+	return Number.isFinite(result) ? result : undefined;
 }
 
-export function validatePublishedMultiResponses(
+function publishedQuestion(document: Document): SurveyQuestion | undefined {
+	const id = stringValue(document.id);
+	const type = stringValue(document.type);
+	if (!id || !type || !questionTypes.includes(type as QuestionType)) return undefined;
+	if (type === 'multi' && !maxConfiguration(document.max).valid) return undefined;
+	for (const field of ['min', 'max', 'maxLength'] as const) {
+		if (document[field] !== undefined && document[field] !== null && optionalNumber(document[field]) === undefined) return undefined;
+	}
+	return {
+		id,
+		category: stringValue(document.category) ?? '',
+		type: type as QuestionType,
+		prompt: stringValue(document.prompt) ?? '',
+		required: isExclusive(document.required),
+		options: normalizeSurveyOptions(arrayValue(document.options).map(unwrapLocalized)),
+		min: optionalNumber(document.min),
+		max: optionalNumber(document.max),
+		maxLength: optionalNumber(document.maxLength),
+		numericOnly: isExclusive(document.numericOnly),
+		showWhen: unwrapLocalized(document.showWhen) as SurveyQuestion['showWhen'],
+		skipWhen: unwrapLocalized(document.skipWhen) as SurveyQuestion['skipWhen']
+	};
+}
+
+function readAnswer(value: unknown, question: SurveyQuestion, document: Document): Answer | undefined {
+	if (!isDocument(value) || (value.status !== 'answered' && value.status !== 'skipped')) return undefined;
+	if (value.status === 'skipped') {
+		return Object.keys(value).every((key) => key === 'status') ? { status: 'skipped' } : undefined;
+	}
+
+	const allowed = new Set(['status', 'value']);
+	if (question.type === 'single' || question.type === 'multi') allowed.add('detail');
+	if (question.type === 'familiarity') allowed.add('subValue');
+	if (question.type === 'currency') allowed.add('amount');
+	if (Object.keys(value).some((key) => !allowed.has(key))) return undefined;
+	if (question.type === 'multi') {
+		if (!Array.isArray(value.value) || !value.value.every((id): id is string => typeof id === 'string')) return undefined;
+		if (!validateSelectedIds(value.value, document, question.max)) return undefined;
+	} else if (typeof value.value !== 'string') {
+		return undefined;
+	}
+
+	if ((question.type === 'single' || question.type === 'dropdown') &&
+		(typeof value.value !== 'string' || !validateSelectedIds([value.value], document, undefined))) return undefined;
+	if (question.type === 'scale') {
+		if (typeof value.value !== 'string' || !value.value.trim()) return undefined;
+		const selected = Number(value.value);
+		const min = question.min ?? 1;
+		if (!Number.isFinite(selected) || selected !== min + Math.round(selected - min)) return undefined;
+	}
+	if ((question.type === 'shortText' || question.type === 'essay') &&
+		typeof value.value === 'string' && question.maxLength !== undefined && value.value.length > question.maxLength) return undefined;
+	if (value.detail !== undefined) {
+		if (typeof value.detail !== 'string') return undefined;
+		const selected = Array.isArray(value.value) ? value.value : [value.value];
+		if (!question.options?.some((option) => option.hasDetail === true && selected.includes(option.id))) return undefined;
+	}
+	if (value.subValue !== undefined && typeof value.subValue !== 'string') return undefined;
+	if (value.amount !== undefined && typeof value.amount !== 'string') return undefined;
+
+	return {
+		status: 'answered',
+		value: value.value,
+		...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
+		...(typeof value.subValue === 'string' ? { subValue: value.subValue } : {}),
+		...(typeof value.amount === 'string' ? { amount: value.amount } : {})
+	};
+}
+
+export function validatePublishedResponses(
 	publishedQuestions: readonly Document[],
 	responses: Record<string, unknown>
 ): boolean {
-	for (const question of publishedQuestions) {
-		if (stringValue(question.type) !== 'multi') continue;
-		const questionId = stringValue(question.id);
-		if (questionId === undefined) continue;
-		const max = maxConfiguration(question.max);
-		if (!max.valid) return false;
-		const answer = responses[questionId];
-		if (answer === undefined) continue;
-		if (!validateMultiAnswer(question, answer, max.value)) return false;
+	const questions: SurveyQuestion[] = [];
+	const documents = new Map<string, Document>();
+	const byId = new Map<string, SurveyQuestion>();
+	for (const document of publishedQuestions) {
+		if (stringValue(document.status) === 'retired') continue;
+		const question = publishedQuestion(document);
+		if (!question || documents.has(question.id)) return false;
+		questions.push(question);
+		documents.set(question.id, document);
+		byId.set(question.id, question);
 	}
-	return true;
+
+	const answers: AnswerMap = Object.create(null);
+	for (const [id, value] of Object.entries(responses)) {
+		const question = byId.get(id);
+		const document = documents.get(id);
+		if (!question || !document || question.type === 'directions') return false;
+		const answer = readAnswer(value, question, document);
+		if (!answer) return false;
+		answers[id] = answer;
+	}
+	const visible = new Set(getVisibleQuestions(questions, answers).map((question) => question.id));
+	if (Object.keys(answers).some((id) => !visible.has(id))) return false;
+	return validatePage(questions, answers).length === 0;
+}
+
+export function addPlaintextAnswerValues(
+	publishedQuestions: readonly Document[],
+	responses: Record<string, unknown>
+): Record<string, unknown> {
+	const enriched = Object.fromEntries(Object.entries(responses).map(([id, value]) => {
+		if (!isDocument(value)) return [id, value];
+		const { promptText: _promptText, valueText: _valueText, subValueText: _subValueText, ...answer } = value;
+		return [id, answer];
+	}));
+
+	for (const question of publishedQuestions) {
+		const questionId = stringValue(question.id);
+		if (!questionId) continue;
+		const rawAnswer = enriched[questionId];
+		if (!isDocument(rawAnswer)) continue;
+		const promptText = stringValue(question.prompt);
+		const answer = promptText === undefined ? rawAnswer : { ...rawAnswer, promptText };
+		enriched[questionId] = answer;
+		if (answer.status !== 'answered') continue;
+
+		if (stringValue(question.type) === 'familiarity') {
+			const option = familiarityOptions.find((item) => item.id === answer.value);
+			if (!option) continue;
+			const subOption = option.subOptions?.find((item) => item.id === answer.subValue);
+			enriched[questionId] = {
+				...answer,
+				valueText: option.label,
+				...(subOption ? { subValueText: subOption.label } : {})
+			};
+			continue;
+		}
+
+		const type = stringValue(question.type);
+		if (type !== 'single' && type !== 'multi' && type !== 'dropdown') continue;
+		const optionLabels = new Map(normalizeSurveyOptions(arrayValue(question.options)).map((option) => [option.id, option.label]));
+		if (type === 'multi' && Array.isArray(answer.value) && answer.value.every((id) => typeof id === 'string')) {
+			const labels = answer.value.map((id) => optionLabels.get(id));
+			if (labels.every((label): label is string => label !== undefined)) {
+				enriched[questionId] = { ...answer, valueText: labels };
+			}
+		} else if (typeof answer.value === 'string') {
+			const label = optionLabels.get(answer.value);
+			if (label !== undefined) enriched[questionId] = { ...answer, valueText: label };
+		}
+	}
+	return enriched;
 }

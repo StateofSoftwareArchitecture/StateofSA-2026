@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { initializeDemoAccounts, seedDemoAccounts } from './demo-auth';
+import { initializeDemoAccounts, isLocalDemoRequest, seedDemoAccounts } from './demo-auth';
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -14,6 +14,16 @@ function database() {
 describe('seedDemoAccounts', () => {
 	it('does not touch the database when demo auth is disabled', async () => {
 		vi.stubEnv('DEMO_AUTH', 'false');
+		const fake = database();
+
+		await seedDemoAccounts(fake.database);
+
+		expect(fake.collection).not.toHaveBeenCalled();
+	});
+
+	it('does not seed privileged demo accounts in a production runtime', async () => {
+		vi.stubEnv('DEMO_AUTH', 'true');
+		vi.stubEnv('NODE_ENV', 'production');
 		const fake = database();
 
 		await seedDemoAccounts(fake.database);
@@ -40,6 +50,23 @@ describe('seedDemoAccounts', () => {
 			expect.objectContaining({ $set: expect.objectContaining({ roles: ['participant'], active: true }) }),
 			{ upsert: true }
 		);
+	});
+
+	describe('local demo requests', () => {
+		it('allows local hostnames for both host and container clients with DEMO_AUTH alone', () => {
+			vi.stubEnv('DEMO_AUTH', 'true');
+			const localhost = new URL('http://localhost:5173');
+			expect(isLocalDemoRequest(localhost, () => '127.0.0.1')).toBe(true);
+			expect(isLocalDemoRequest(localhost, () => '10.89.0.1')).toBe(true);
+			expect(isLocalDemoRequest(localhost, () => '203.0.113.1')).toBe(false);
+			expect(isLocalDemoRequest(new URL('http://example.com'), () => '127.0.0.1')).toBe(false);
+		});
+
+		it('disables demo auth when NODE_ENV is production', () => {
+			vi.stubEnv('DEMO_AUTH', 'true');
+			vi.stubEnv('NODE_ENV', 'production');
+			expect(isLocalDemoRequest(new URL('http://localhost'), () => '127.0.0.1')).toBe(false);
+		});
 	});
 
 	it('remains idempotent when invoked repeatedly', async () => {

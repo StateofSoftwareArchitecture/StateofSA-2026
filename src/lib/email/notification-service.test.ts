@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotificationService } from './notification-service';
-import type { EmailMessage, EmailProvider, NotificationDelivery, NotificationDeliveryStore } from './types';
+import type { EmailDeliveryPort } from './ports/email-delivery-port';
+import type { NotificationDeliveryStorePort } from './ports/notification-delivery-store-port';
+import type { EmailMessage, NotificationDelivery } from './types';
 import { getEligibleRecipients } from './recipient-eligibility';
 
-class MemoryDeliveryStore implements NotificationDeliveryStore {
+class MemoryDeliveryStore implements NotificationDeliveryStorePort {
 	private readonly deliveries = new Map<string, NotificationDelivery>();
 	private readonly claims = new Map<string, string>();
 
@@ -29,7 +31,7 @@ class MemoryDeliveryStore implements NotificationDeliveryStore {
 	}
 }
 
-class FakeEmailProvider implements EmailProvider {
+class FakeEmailDelivery implements EmailDeliveryPort {
 	readonly messages: EmailMessage[] = [];
 	failuresRemaining = 0;
 
@@ -116,7 +118,7 @@ describe('notification recipient eligibility', () => {
 
 describe('NotificationService', () => {
 	it('delivers one publication event once and skips a duplicate event delivery', async () => {
-		const provider = new FakeEmailProvider();
+		const provider = new FakeEmailDelivery();
 		const service = new NotificationService(provider, new MemoryDeliveryStore(), { appBaseUrl: 'https://survey.example' });
 		const recipients = getEligibleRecipients(accounts);
 
@@ -130,7 +132,7 @@ describe('NotificationService', () => {
 	});
 
 	it('retries a transient provider failure and records the successful delivery', async () => {
-		const provider = new FakeEmailProvider();
+		const provider = new FakeEmailDelivery();
 		provider.failuresRemaining = 1;
 		const service = new NotificationService(provider, new MemoryDeliveryStore(), { maxAttempts: 2 });
 		const recipients = getEligibleRecipients([accounts[0]!]);
@@ -142,7 +144,7 @@ describe('NotificationService', () => {
 	});
 
 	it('leaves failed delivery retryable on a later explicit attempt', async () => {
-		const provider = new FakeEmailProvider();
+		const provider = new FakeEmailDelivery();
 		provider.failuresRemaining = 2;
 		const store = new MemoryDeliveryStore();
 		const service = new NotificationService(provider, store, { maxAttempts: 2 });
@@ -160,7 +162,7 @@ describe('NotificationService', () => {
 	});
 
 	it('rechecks notification opt-in before every provider attempt', async () => {
-		const provider = new FakeEmailProvider();
+		const provider = new FakeEmailDelivery();
 		provider.failuresRemaining = 1;
 		const consent = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 		const service = new NotificationService(provider, new MemoryDeliveryStore(), {
@@ -177,7 +179,7 @@ describe('NotificationService', () => {
 	});
 
 	it('claims a delivery before sending so concurrent publication retries cannot duplicate mail', async () => {
-		const provider = new FakeEmailProvider();
+		const provider = new FakeEmailDelivery();
 		const store = new MemoryDeliveryStore();
 		const service = new NotificationService(provider, store);
 		const recipients = getEligibleRecipients([accounts[0]!]);
@@ -193,7 +195,7 @@ describe('NotificationService', () => {
 
 	it('does not blindly retry an ambiguous provider failure', async () => {
 		let attempts = 0;
-		const provider: EmailProvider = {
+		const provider: EmailDeliveryPort = {
 			send: async () => {
 				attempts += 1;
 				throw Object.assign(new Error('connection lost after request'), { ambiguous: true });

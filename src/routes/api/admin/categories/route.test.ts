@@ -19,6 +19,7 @@ const category = {
 	name: 'Practice',
 	displayPosition: 1,
 	system: false,
+	skippable: false,
 	normalizedName: 'practice'
 };
 

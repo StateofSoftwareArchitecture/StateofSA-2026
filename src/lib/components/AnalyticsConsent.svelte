@@ -5,6 +5,11 @@
 		setAnalyticsConsent,
 		type AnalyticsConsent
 	} from '../analytics';
+	import { getLocaleContext } from '../locales/context.svelte';
+	import { translationsFor } from '../locales';
+
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const t = $derived(translationsFor(localeContext.locale).commonUi);
 
 	let consent = $state<AnalyticsConsent>('unknown');
 	let showOptions = $state(false);
@@ -27,12 +32,12 @@
 {#if consent === 'unknown' || showOptions}
 	<aside class="analytics-consent" aria-labelledby="analytics-consent-title">
 		<div>
-			<h2 id="analytics-consent-title">Privacy choices</h2>
-			<p>Help us improve State of Software Architecture with anonymous usage metrics.</p>
+			<h2 id="analytics-consent-title">{t.privacyChoices}</h2>
+			<p>{t.privacyDescription}</p>
 		</div>
 		<div class="analytics-actions">
-			<button class="button primary" type="button" onclick={() => choose('granted')}>Allow analytics</button>
-			<button class="button secondary" type="button" onclick={() => choose('denied')}>Decline</button>
+			<button class="button primary" type="button" onclick={() => choose('granted')}>{t.allowAnalytics}</button>
+			<button class="button secondary" type="button" onclick={() => choose('denied')}>{t.decline}</button>
 		</div>
 	</aside>
 {/if}
@@ -44,7 +49,7 @@
 		aria-expanded={showOptions}
 		onclick={openPrivacySettings}
 	>
-		Privacy settings
+		{t.privacySettings}
 	</button>
 {/if}
 

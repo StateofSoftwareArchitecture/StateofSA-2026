@@ -25,6 +25,7 @@ const category = {
 	name: 'Architecture',
 	displayPosition: 2,
 	system: false,
+	skippable: false,
 	normalizedName: 'architecture'
 };
 
@@ -82,6 +83,35 @@ describe('/api/admin/categories/:id', () => {
 		expect(ensureCategories).toHaveBeenCalledWith(databaseInstance, 'main-survey');
 		expect(updateCategory).toHaveBeenCalledWith(databaseInstance, 'category-1', { name: 'Architecture', displayPosition: 2, surveyId: 'main-survey' });
 		expect(vi.mocked(ensureCategories).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(updateCategory).mock.invocationCallOrder[0]);
+	});
+
+	it('updates skippability for an administrator', async () => {
+		const databaseInstance = database();
+		vi.mocked(getDatabase).mockResolvedValue(databaseInstance);
+		vi.mocked(updateCategory).mockResolvedValue({ ...category, skippable: true });
+
+		const response = await PATCH({ params: { id: 'category-1' }, request: request({ skippable: true }), locals: adminLocals } as never);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ category: { ...category, skippable: true } });
+		expect(updateCategory).toHaveBeenCalledWith(databaseInstance, 'category-1', { skippable: true, surveyId: 'main-survey' });
+	});
+
+	it('updates a category skip button label for an administrator', async () => {
+		const databaseInstance = database();
+		const updated = { ...category, skipButtonText: 'Skip this area' };
+		vi.mocked(getDatabase).mockResolvedValue(databaseInstance);
+		vi.mocked(updateCategory).mockResolvedValue(updated);
+
+		const response = await PATCH({
+			params: { id: 'category-1' },
+			request: request({ skipButtonText: 'Skip this area' }),
+			locals: adminLocals
+		} as never);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ category: updated });
+		expect(updateCategory).toHaveBeenCalledWith(databaseInstance, 'category-1', { skipButtonText: 'Skip this area', surveyId: 'main-survey' });
 	});
 
 	it('maps invalid category updates to a bad request', async () => {

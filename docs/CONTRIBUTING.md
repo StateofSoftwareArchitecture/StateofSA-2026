@@ -56,4 +56,7 @@ Prefer read-only investigation. Do not resolve, delete, modify, or publish Sentr
 
 - [README](../README.md)
 - [Local container bootstrap](LOCAL_CONTAINER_BOOTSTRAP.md)
+- [Production environment](PRODUCTION_ENVIRONMENT.md)
+- [Production runbook](PRODUCTION_RUNBOOK.md)
+- [Sentry troubleshooting](SENTRY_TROUBLESHOOTING.md)
 - [Survey platform specification](../specs/001-survey-platform/spec.md)

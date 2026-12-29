@@ -28,12 +28,15 @@ class FakeStorage implements Storage {
 
 const storage = new FakeStorage();
 const count = vi.fn();
+const dispatchEvent = vi.fn<(event: CustomEvent<{ choice: 'granted' | 'denied' }>) => boolean>(
+	() => true
+);
 
 vi.mock('@sentry/core', () => ({ metrics: { count } }));
 
 Object.defineProperty(globalThis, 'window', {
 	configurable: true,
-	value: { localStorage: storage }
+	value: { localStorage: storage, dispatchEvent }
 });
 
 async function loadAnalytics(clearStorage = true) {
@@ -45,6 +48,7 @@ async function loadAnalytics(clearStorage = true) {
 describe('consent-gated analytics', () => {
 	beforeEach(() => {
 		count.mockReset();
+		dispatchEvent.mockReset();
 	});
 
 	it('starts unknown and does not emit before consent', async () => {
@@ -111,6 +115,28 @@ describe('consent-gated analytics', () => {
 			['survey_completion', 1, { attributes: {} }],
 			['admin_save', 1, { attributes: { result: 'success' } }],
 			['admin_publish', 1, { attributes: { result: 'failure' } }]
+		]);
+	});
+
+	it('dispatches consent events for granted and denied choices', async () => {
+		const analytics = await loadAnalytics();
+
+		analytics.setAnalyticsConsent('granted');
+		analytics.setAnalyticsConsent('denied');
+
+		expect(dispatchEvent).toHaveBeenCalledTimes(2);
+		expect(dispatchEvent.mock.calls.map(([event]) => ({
+			type: event.type,
+			detail: event.detail
+		}))).toEqual([
+			{
+				type: 'stateofsa:analytics-consent',
+				detail: { choice: 'granted' }
+			},
+			{
+				type: 'stateofsa:analytics-consent',
+				detail: { choice: 'denied' }
+			}
 		]);
 	});
 

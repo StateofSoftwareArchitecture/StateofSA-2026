@@ -1,6 +1,8 @@
 // Runs saves one at a time so overlapping requests never upsert the same new document concurrently.
 export type SaveQueue = (() => Promise<boolean>) & {
 	enqueue<T>(operation: (save: () => Promise<boolean>) => Promise<T>): Promise<T>;
+	// Resolves once everything queued so far has settled; work queued afterwards is not awaited.
+	idle(): Promise<void>;
 };
 
 export function createSaveQueue(save: () => Promise<boolean>): SaveQueue {
@@ -12,5 +14,6 @@ export function createSaveQueue(save: () => Promise<boolean>): SaveQueue {
 	};
 	const persist = (() => enqueue(() => save())) as SaveQueue;
 	persist.enqueue = enqueue;
+	persist.idle = () => tail.then(() => undefined);
 	return persist;
 }

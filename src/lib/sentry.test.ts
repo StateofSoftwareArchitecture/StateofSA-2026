@@ -3,9 +3,10 @@ import { createSentryOptions } from './sentry';
 
 describe('createSentryOptions', () => {
 	it('passes through the DSN and uses the fixed tracing sample rate', () => {
-		const options = createSentryOptions('https://public@example.ingest.sentry.io/123');
+		const options = createSentryOptions('https://public@example.ingest.sentry.io/123', 'staging');
 
 		expect(options.dsn).toBe('https://public@example.ingest.sentry.io/123');
+		expect(options.environment).toBe('staging');
 		expect(options.tracesSampleRate).toBe(0.1);
 	});
 
@@ -26,6 +27,15 @@ describe('createSentryOptions', () => {
 			stackFrameVariables: false,
 			frameContextLines: 5
 		});
+	});
+
+	it('drops request-aborted errors but keeps actionable errors', () => {
+		const beforeSend = createSentryOptions(undefined).beforeSend!;
+		const aborted = { exception: { values: [{ value: 'aborted' }] } } as never;
+		const actionable = { exception: { values: [{ value: 'database unavailable' }] } } as never;
+
+		expect(beforeSend(aborted, {} as never)).toBeNull();
+		expect(beforeSend(actionable, {} as never)).toBe(actionable);
 	});
 
 	it('returns a valid no-credential configuration without a DSN', () => {

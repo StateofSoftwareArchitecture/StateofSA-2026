@@ -18,6 +18,7 @@
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"test": "vitest run",
+		"test:e2e": "playwright test",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
@@ -26,6 +27,8 @@
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@testing-library/svelte": "^5.4.2",
+		"@types/jsdom": "^30.0.0",
+		"@types/markdown-it": "^14.2.0",
 		"@types/papaparse": "^5.5.2",
 		"jsdom": "^31.3.0",
 		"svelte": "^5.57.3",
@@ -39,6 +42,7 @@
 		"@sentry/core": "11.27.0",
 		"@sentry/sveltekit": "^11.27.0",
 		"dotenv": "^18.0.10",
+		"markdown-it": "^15.2.0",
 		"mongodb": "^7.10.0",
 		"papaparse": "^5.7.1"
 	}

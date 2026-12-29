@@ -268,6 +268,8 @@ An authenticated participant can review their profile, open their own completed 
 - **FR-005c**: Every question MUST provide a visible Skip option that marks the question complete in the participant flow without requiring an answer.
 - **FR-005d**: Selecting Skip MUST record the question's response status as skipped and MUST preserve that status with the participant random ID and item ID so administrators can exclude skipped questions from result aggregation and exports.
 - **FR-006**: The system MUST record a participant's final survey submission once and provide an acknowledgement of successful submission.
+- **FR-006a**: For each submitted question response, the final submission MUST store the published prompt text alongside the response. For option-based answers, it MUST also store the selected plaintext label alongside each option ID. Familiarity submissions MUST store plaintext labels for both the main answer and any selected follow-up.
+- **FR-006b**: Before recording a submission, the server MUST validate responses and conditional visibility against the published question configuration, reject unknown or invalid answers, and enforce the survey's participation period.
 - **FR-007**: The system MUST prevent duplicate submissions unless the survey explicitly authorizes a participant to revise or resubmit.
 - **FR-008**: The system MUST preserve entered responses for recovery after an interruption when the participant resumes in the same available session.
 - **FR-009**: The system MUST present published survey results with collection context, effective date, and applicable sample limitations.
@@ -302,8 +304,8 @@ An authenticated participant can review their profile, open their own completed 
 - **FR-029**: User administration, question configuration, and result storage and export metadata MUST be backed by MongoDB.
 - **FR-030**: A participant MUST NOT access administration routes or data unless authorization confirms an administrator role.
 - **FR-031**: The question engine MUST support directions, scale, multiselect, single select, essay, short text, and familiarity question types.
-- **FR-031a**: The familiarity question type MUST support three mutually exclusive main answers: "Never Heard of It," "Heard of It," and "Used It." Selecting a main answer without a sub-answer MUST store that main answer and no sub-answer.
-- **FR-031b**: Each familiarity main answer MUST support two localized sub-answers: "Never Heard of It" MUST provide "Interested" and "Not Interested"; "Heard of It" MUST provide "Interested" and "Not Interested"; and "Used It" MUST provide "Positive Experience" and "Negative Experience." Selecting a sub-answer MUST automatically select and store its parent main answer together with the sub-answer, while never storing a conflicting main answer.
+- **FR-031a**: Familiarity questions MUST use the same built-in three mutually exclusive main answers: "Never heard of it," "Heard of it," and "Used it." Administrators MUST NOT need to configure response options for this question type. Selecting a main answer without a follow-up MUST store that main answer and no follow-up.
+- **FR-031b**: The "Never heard of it" and "Heard of it" answers MUST each show "Not interested" and "Interested"; "Used it" MUST show "Positive experience" and "Negative experience." Selecting a follow-up MUST store it with its parent main answer and MUST NOT retain a follow-up that belongs to a different main answer.
 - **FR-032**: Directions MUST display localized informational text without collecting a participant response.
 - **FR-032a**: Each question MAY include a small optional informational block displayed below the question text and above the answer controls.
 - **FR-032b**: An informational block MUST support localized text, accessible links, and embedded approved images, with no required participant response.
@@ -394,7 +396,7 @@ An authenticated participant can review their profile, open their own completed 
 - **SC-015**: An administrator can configure every supported question type, including randomization and validation, in a single survey draft and publish it without source-code changes.
 - **SC-016**: 100% of active participants receive a stable random scale direction or response ordering for the duration of their survey session.
 - **SC-017**: Display, skip, and piping rules produce the expected question flow in at least 99% of tested branch combinations.
-- **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, and all submitted response detail.
+- **SC-018**: Complete answer exports and Excel downloads include participant random IDs, survey item IDs, response option IDs, plaintext option labels, and all submitted response detail.
 - **SC-019**: Published localized survey and results content passes the applicable ADA and strictest selected worldwide accessibility review for each supported locale.
 - **SC-020**: Answer-affecting configuration changes are blocked 100% of the time while the answer database is locked.
 - **SC-021**: In at least 95% of tested public desktop and mobile sessions, the sponsor section appears immediately beneath the hero and every active sponsor entry has readable text or an accessible image alternative.

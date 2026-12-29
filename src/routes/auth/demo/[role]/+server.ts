@@ -1,14 +1,15 @@
 import type { RequestHandler } from './$types';
 import { getDatabase } from '../../../../lib/server/mongodb';
 import { createLoginSession, isSafeReturnPath, setLoginCookie } from '../../../../lib/server/auth';
+import { isLocalDemoRequest } from '../../../../lib/server/demo-auth';
 
 const demoAccounts = {
 	staff: { id: 'demo-staff', role: 'admin' },
 	participant: { id: 'demo-participant', role: 'participant' }
 } as const;
 
-export const GET: RequestHandler = async ({ params, url, cookies }) => {
-	if (process.env.DEMO_AUTH !== 'true') return new Response('Not found', { status: 404 });
+export const GET: RequestHandler = async ({ params, url, cookies, getClientAddress }) => {
+	if (!isLocalDemoRequest(url, getClientAddress)) return new Response('Not found', { status: 404 });
 
 	const demoAccount = demoAccounts[params.role as keyof typeof demoAccounts];
 	if (!demoAccount) return new Response('Not found', { status: 404 });

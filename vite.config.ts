@@ -10,6 +10,7 @@ export default defineConfig({
 		sveltekit({
 			adapter: adapter(),
 			tracing: { server: true },
+			version: { pollInterval: 60_000 },
 			compilerOptions: {
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true

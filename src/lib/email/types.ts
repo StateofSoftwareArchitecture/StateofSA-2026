@@ -1,4 +1,9 @@
 export type EmailStatus = 'sent' | 'failed' | 'skipped';
+export type LaunchNotificationResult = {
+	sent: number;
+	failed: number;
+	skipped: boolean;
+};
 
 export interface EmailRecipient {
 	id: string;
@@ -14,10 +19,6 @@ export interface EmailMessage {
 	text?: string;
 	headers?: Record<string, string>;
 	idempotencyKey?: string;
-}
-
-export interface EmailProvider {
-	send(message: EmailMessage): Promise<{ messageId: string }>;
 }
 
 export interface EmailSendResult {
@@ -45,8 +46,3 @@ export type DeliveryClaim =
 	| { status: 'claimed'; claimToken: string }
 	| { status: 'sent' | 'in-flight' };
 
-export interface NotificationDeliveryStore {
-	get(eventKey: string, recipientId: string): Promise<NotificationDelivery | null>;
-	claim(eventKey: string, recipientId: string): Promise<DeliveryClaim>;
-	save(delivery: NotificationDelivery, claimToken?: string): Promise<boolean>;
-}

@@ -6,7 +6,8 @@ export const surveyStatuses = {
 	draft: 'draft',
 	published: 'published',
 	active: 'active',
-	forthcoming: 'forthcoming'
+	forthcoming: 'forthcoming',
+	closed: 'closed'
 } as const;
 export const publishedSurveyStatuses = [surveyStatuses.published, surveyStatuses.active] as const;
 export const forthcomingSurveyStatuses = [surveyStatuses.draft, surveyStatuses.forthcoming] as const;
@@ -28,6 +29,11 @@ export function localizedText(value: unknown): string {
 	return value == null ? '' : String(value);
 }
 
+function localizedDocumentValue(value: unknown): Record<string, unknown> {
+	if (value && typeof value === 'object' && !Array.isArray(value)) return { ...(value as Record<string, unknown>) };
+	return { EN: localizedText(value) };
+}
+
 function omitUndefined(source: Record<string, unknown>): Record<string, unknown> {
 	return Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== null));
 }
@@ -42,9 +48,10 @@ function normalizeCategoryId(value: unknown): string | undefined {
 export function toQuestionDocument(question: Record<string, unknown>, displayPosition: number): Record<string, unknown> {
 	return omitUndefined({
 		...question,
-		prompt: { EN: localizedText(question.prompt) },
-		description: question.description ? { EN: localizedText(question.description) } : undefined,
+		prompt: localizedDocumentValue(question.prompt),
+		description: question.description ? localizedDocumentValue(question.description) : undefined,
 		required: Boolean(question.required),
+		skippable: Boolean(question.skippable),
 		displayPosition,
 		status: question.status ?? surveyStatuses.draft,
 		category: normalizeQuestionCategory(question.category),
@@ -55,7 +62,7 @@ export function toQuestionDocument(question: Record<string, unknown>, displayPos
 export function toCentralAnswerDocument(answer: Record<string, unknown>): Record<string, unknown> {
 	return {
 		id: answer.id,
-		text: { EN: localizedText(answer.text) },
+		text: localizedDocumentValue(answer.text),
 		active: answer.active !== false,
 		usedByQuestionIds: answer.usedBy ?? []
 	};

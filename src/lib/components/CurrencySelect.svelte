@@ -1,16 +1,18 @@
 <script lang="ts">
 	import { currencyCodes, currencyName } from '../survey/currencies';
+	import type { Locale } from '../locales';
 
 	type Labels = { placeholder: string; noMatches: string; clear: string };
 
 	let {
 		id,
 		value = '',
+		locale = 'en',
 		labels,
 		onselect
-	}: { id: string; value?: string; labels: Labels; onselect: (code: string) => void } = $props();
+	}: { id: string; value?: string; locale?: Locale; labels: Labels; onselect: (code: string) => void } = $props();
 
-	const entries = currencyCodes.map((code) => ({ code, name: currencyName(code) }));
+	const entries = $derived(currencyCodes.map((code) => ({ code, name: currencyName(code, locale) })));
 
 	let query = $state('');
 	let open = $state(false);
@@ -24,7 +26,7 @@
 			.filter((entry) => entry.code.toLowerCase().includes(needle) || entry.name.toLowerCase().includes(needle))
 			.sort((a, b) => Number(!a.code.toLowerCase().startsWith(needle)) - Number(!b.code.toLowerCase().startsWith(needle)));
 	});
-	const shown = $derived(value ? `${value} — ${currencyName(value)}` : '');
+	const shown = $derived(value ? `${value} — ${currencyName(value, locale)}` : '');
 	const activeId = $derived(open && matches[active] ? `${id}-option-${matches[active].code}` : undefined);
 
 	function choose(code: string) {

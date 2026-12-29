@@ -1,5 +1,6 @@
 import type { PageServerLoad } from './$types';
 import { getDatabase } from '../lib/server/mongodb';
+import { defaultSurveyId } from '../lib/server/admin-documents';
 import { publishedSurveyStatuses, resolveSurveyAvailability } from '../lib/server/survey-availability';
 
 const forthcomingSurveyStatuses = ['draft', 'forthcoming'] as const;
@@ -11,7 +12,7 @@ export const load: PageServerLoad = async () => {
 	try {
 		const database = await getDatabase();
 		const published = await database.collection('surveys').findOne(
-			{ status: { $in: publishedSurveyStatuses } },
+			{ id: defaultSurveyId, status: { $in: publishedSurveyStatuses } },
 			{ sort: { updatedAt: latestRecordSortDirection } }
 		);
 		if (published) {
@@ -24,7 +25,7 @@ export const load: PageServerLoad = async () => {
 		}
 
 		const forthcoming = await database.collection('surveys').findOne(
-			{ status: { $in: forthcomingSurveyStatuses } },
+			{ id: defaultSurveyId, status: { $in: forthcomingSurveyStatuses } },
 			{ sort: { updatedAt: latestRecordSortDirection } }
 		);
 		return {

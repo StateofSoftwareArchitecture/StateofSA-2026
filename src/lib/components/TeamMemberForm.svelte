@@ -1,14 +1,23 @@
 <script lang="ts">
+	import BusyIcon from './BusyIcon.svelte';
+	import { Check } from '@lucide/svelte';
 	import type { TeamMember, TeamMemberInput } from '../team';
+	import { getLocaleContext } from '../locales/context.svelte';
+	import { translationsFor } from '../locales';
+
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const t = $derived(translationsFor(localeContext.locale).pageUi.team.form);
 
 	let {
 		member = undefined,
 		administrators = [],
+		saving = false,
 		onsubmit,
 		oncancel
 	}: {
 		member?: TeamMember;
 		administrators?: Array<{ id: string; name: string; email: string }>;
+		saving?: boolean;
 		onsubmit: (input: TeamMemberInput) => void;
 		oncancel?: () => void;
 	} = $props();
@@ -25,31 +34,32 @@
 
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
+		if (saving) return;
 		onsubmit({ name, bio, ...(accountId ? { accountId } : {}) });
 	}
 </script>
 
 <form onsubmit={submit}>
 	{#if administrators.length && !member}
-		<label for="team-member-account">Administrator account (optional)</label>
+		<label for="team-member-account">{t.accountLabel}</label>
 		<select id="team-member-account" bind:value={accountId}>
-			<option value="">No linked administrator</option>
+			<option value="">{t.noLinkedAdministrator}</option>
 			{#each administrators as administrator (administrator.id)}
 				<option value={administrator.id}>{administrator.name} — {administrator.email}</option>
 			{/each}
 		</select>
 	{/if}
 
-	<label for="team-member-name">Name</label>
+	<label for="team-member-name">{t.nameLabel}</label>
 	<input id="team-member-name" name="name" bind:value={name} required />
 
-	<label for="team-member-bio">Bio</label>
-	<p class="field-hint">Blank lines create paragraphs. Use <code>- item</code> for bullets or <code>1. item</code> for numbered items.</p>
+	<label for="team-member-bio">{t.bioLabel}</label>
+	<p class="field-hint">{t.markdownHint}</p>
 	<textarea id="team-member-bio" name="bio" rows="6" bind:value={bio} required></textarea>
 
 	<div class="form-actions">
-		<button class="button primary" type="submit">Save member</button>
-		{#if oncancel}<button class="button secondary" type="button" onclick={oncancel}>Cancel</button>{/if}
+		<button class="button primary busy-button" type="submit" disabled={saving} aria-busy={saving}><BusyIcon busy={saving} icon={Check} />{saving ? t.saving : t.save}</button>
+		{#if oncancel}<button class="button secondary" type="button" disabled={saving} onclick={oncancel}>{t.cancel}</button>{/if}
 	</div>
 </form>
 
@@ -90,5 +100,17 @@
 		display: flex;
 		gap: 12px;
 		margin-top: 8px;
+	}
+
+	.busy-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.busy-button:disabled,
+	.form-actions button:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 </style>

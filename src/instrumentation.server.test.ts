@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 const options = { dsn: 'configured-dsn', tracesSampleRate: 0.1 };
 const publicDsn = 'https://public@example.ingest.sentry.io/123';
-const createSentryOptionsCalls: Array<string | undefined> = [];
+const publicEnvironment = 'staging';
+const createSentryOptionsCalls: Array<[string | undefined, string | undefined]> = [];
 const initCalls: unknown[] = [];
 
-const createSentryOptions = (dsn: string | undefined) => {
-	createSentryOptionsCalls.push(dsn);
+const createSentryOptions = (dsn: string | undefined, environment: string | undefined) => {
+	createSentryOptionsCalls.push([dsn, environment]);
 	return options;
 };
 const init = (receivedOptions: unknown) => {
@@ -15,7 +16,7 @@ const init = (receivedOptions: unknown) => {
 
 vi.mock('@sentry/sveltekit', () => ({ init }));
 
-vi.mock('$app/env/public', () => ({ PUBLIC_SENTRY_DSN: publicDsn }));
+vi.mock('$app/env/public', () => ({ PUBLIC_SENTRY_DSN: publicDsn, PUBLIC_SENTRY_ENVIRONMENT: publicEnvironment }));
 
 vi.mock('./lib/sentry', () => ({ createSentryOptions }));
 
@@ -23,7 +24,7 @@ await import('./instrumentation.server');
 
 describe('server Sentry entrypoint', () => {
 	it('initializes Sentry with options created from the public DSN', () => {
-		expect(createSentryOptionsCalls).toEqual([publicDsn]);
+		expect(createSentryOptionsCalls).toEqual([[publicDsn, publicEnvironment]]);
 		expect(initCalls).toHaveLength(1);
 		expect(initCalls[0]).toBe(options);
 	});

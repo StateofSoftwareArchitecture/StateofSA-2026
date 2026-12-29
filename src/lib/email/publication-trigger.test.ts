@@ -10,6 +10,7 @@ describe('survey publication notification trigger', () => {
 
 	it('treats an active survey as already published and keys events by version', () => {
 		expect(resolvePublicationTransition('active', true, 4)).toEqual({ shouldNotify: false, publicationVersion: 4 });
+		expect(resolvePublicationTransition('closed', true, 4)).toEqual({ shouldNotify: false, publicationVersion: 4 });
 		expect(publicationEventKey('main-survey', 4)).toBe('main-survey:publication:4');
 	});
 

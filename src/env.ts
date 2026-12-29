@@ -6,5 +6,11 @@ export const variables = defineEnvVars({
 		static: false,
 		schema: (value) => value || undefined,
 		description: 'Optional public Sentry DSN for error monitoring and tracing.'
+	},
+	PUBLIC_SENTRY_ENVIRONMENT: {
+		public: true,
+		static: false,
+		schema: (value) => value || undefined,
+		description: 'Sentry environment label, such as staging or production.'
 	}
 });

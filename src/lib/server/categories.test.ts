@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CategoryDuplicateError,
 	CategoryInUseError,
+	categoryInPublishedSurveyMessage,
 	CategoryNotFoundError,
 	CategoryProtectedError,
 	CategoryValidationError
@@ -173,26 +174,81 @@ describe('category persistence migration', () => {
 		await ensureCategories(database as never);
 
 		const categories = collections.categories.documents;
-		const practice = categories.filter((category) => category.normalizedName === 'practice');
-		expect(practice).toHaveLength(1);
-		expect(categories.filter((category) => category.normalizedName === 'uncategorized')).toHaveLength(1);
+		// No new categories are derived from question text; only existing ones are matched.
+		expect(categories.filter((category) => category.normalizedName === 'practice')).toHaveLength(0);
+		const uncategorized = categories.find((category) => category.normalizedName === 'uncategorized');
+		const retired = categories.find((category) => category.normalizedName === 'retired');
+		expect(uncategorized).toBeDefined();
+		expect(retired).toMatchObject({ system: true, skippable: false });
+		expect(Number(retired!.displayPosition)).toBeGreaterThan(Number(uncategorized!.displayPosition));
+		// Legacy questions without a matching category in the DB are assigned to Uncategorized.
 		expect(collections.questions.documents.find((question) => question.id === 'q1')).toMatchObject({
 			category: '  Practice ',
 			prompt: 'Keep me',
 			status: 'draft',
 			displayPosition: 4,
 			showWhen: original.showWhen,
-			categoryId: practice[0].id
+			categoryId: uncategorized!.id
 		});
-		expect(collections.questions.documents.find((question) => question.id === 'q2')?.categoryId).toBe(practice[0].id);
-		expect(collections.questions.documents.find((question) => question.id === 'q3')?.categoryId).toBe(
-			categories.find((category) => category.normalizedName === 'uncategorized')?.id
-		);
+		expect(collections.questions.documents.find((question) => question.id === 'q2')?.categoryId).toBe(uncategorized!.id);
+		expect(collections.questions.documents.find((question) => question.id === 'q3')?.categoryId).toBe(uncategorized!.id);
 		expect(collections.questions.documents.find((question) => question.id === 'q4')?.categoryId).toBe('existing-id');
 		expect(collections.questions.documents.find((question) => question.id === 'q4')?.category).toBe('Existing');
 	});
 
-	it('converges concurrent initialization through duplicate-key recovery', async () => {
+	it('moves retired questions into the reserved category and preserves their restoration category', async () => {
+		const activeCategory = {
+			id: 'practice-id',
+			surveyId,
+			name: 'Practice',
+			normalizedName: 'practice',
+			displayPosition: 1,
+			system: false,
+			skippable: true
+		};
+		const { database, collections } = createDatabase({
+			categories: [activeCategory],
+			questions: [
+				{ surveyId, id: 'retired-q', categoryId: activeCategory.id, category: activeCategory.name, status: 'retired', skippable: true, prompt: 'Keep question' },
+				{ surveyId, id: 'retired-legacy', category: 'Legacy category', status: 'retired', prompt: 'Legacy retired' },
+				{ surveyId, id: 'active-q', categoryId: activeCategory.id, category: activeCategory.name, status: 'draft' }
+			]
+		});
+
+		await ensureCategories(database as never);
+
+		const retired = collections.categories.documents.find((category) => category.normalizedName === 'retired');
+		const uncategorized = collections.categories.documents.find((category) => category.normalizedName === 'uncategorized');
+		expect(retired).toBeDefined();
+		expect(collections.questions.documents.find((question) => question.id === 'retired-q')).toMatchObject({
+			categoryId: retired!.id,
+			category: 'Retired',
+			skippable: false,
+			retiredFromCategoryId: activeCategory.id,
+			retiredFromCategory: 'Practice'
+		});
+		expect(collections.questions.documents.find((question) => question.id === 'retired-legacy')).toMatchObject({
+			categoryId: retired!.id,
+			category: 'Retired',
+			retiredFromCategory: 'Legacy category'
+		});
+		expect(collections.questions.documents.find((question) => question.id === 'active-q')?.categoryId).toBe(activeCategory.id);
+
+		collections.questions.documents.splice(
+			collections.questions.documents.findIndex((question) => question.id === 'active-q'),
+			1
+		);
+		expect(await deleteCategory(database as never, activeCategory.id)).toBe(true);
+		collections.questions.documents.find((question) => question.id === 'retired-q')!.status = 'draft';
+		await ensureCategories(database as never);
+		expect(collections.questions.documents.find((question) => question.id === 'retired-q')).toMatchObject({
+			categoryId: uncategorized!.id,
+			category: 'Uncategorized'
+		});
+		expect(collections.questions.documents.find((question) => question.id === 'retired-q')).not.toHaveProperty('retiredFromCategoryId');
+	});
+
+	it('converges concurrent initialization without creating phantom categories', async () => {
 		const { database, collections } = createDatabase(
 			{
 				questions: [
@@ -207,15 +263,11 @@ describe('category persistence migration', () => {
 		await Promise.all([ensureCategories(database as never), ensureCategories(secondDatabase as never)]);
 
 		const categories = collections.categories.documents;
-		const practice = categories.filter((category) => category.normalizedName === 'practice');
-		expect(practice).toHaveLength(1);
-		expect(collections.categories.duplicateKeyCount).toBeGreaterThan(0);
-		expect(new Set(categories.map((category) => category.id))).toContain(practice[0].id);
-		expect(collections.questions.documents.every((question) => {
-			const categoryId = question.categoryId;
-			return typeof categoryId === 'string' && categories.some((category) => category.id === categoryId);
-		})).toBe(true);
-		expect(new Set(collections.questions.documents.map((question) => question.categoryId))).toEqual(new Set([practice[0].id]));
+		// Legacy question text never creates managed categories.
+		expect(categories.filter((category) => category.normalizedName === 'practice')).toHaveLength(0);
+		const uncategorized = categories.find((category) => category.normalizedName === 'uncategorized');
+		expect(uncategorized).toBeDefined();
+		expect(collections.questions.documents.every((question) => question.categoryId === uncategorized!.id)).toBe(true);
 	});
 
 	it('creates the required unique index idempotently', async () => {
@@ -237,6 +289,46 @@ describe('category CRUD', () => {
 		await expect(createCategory(database as never, { surveyId, name: ' practice ' })).rejects.toBeInstanceOf(CategoryDuplicateError);
 	});
 
+	it('persists the skippable category flag and defaults it to false', async () => {
+		const { database } = createDatabase();
+		const required = await createCategory(database as never, { surveyId, name: 'About You' });
+		const optional = await createCategory(database as never, { surveyId, name: 'Web / Distributed - Patterns', skippable: true });
+
+		expect(required.skippable).toBe(false);
+		expect(optional.skippable).toBe(true);
+
+		const updated = await updateCategory(database as never, required.id, { skippable: true });
+		expect(updated.skippable).toBe(true);
+
+		const retired = (await listCategories(database as never)).find((category) => category.name === 'Retired');
+		expect(retired?.displayPosition).toBeGreaterThan(optional.displayPosition);
+	});
+
+	it('synchronizes skippability to draft, published, and embedded snapshot questions', async () => {
+		const category = {
+			id: 'web-patterns',
+			surveyId,
+			name: 'Web / Distributed - Patterns',
+			normalizedName: 'web / distributed - patterns',
+			displayPosition: 1,
+			system: false,
+			skippable: false
+		};
+		const { database, collections } = createDatabase({
+			categories: [category],
+			questions: [{ surveyId, id: 'draft-q', categoryId: category.id, category: category.name }],
+			publishedQuestions: [{ surveyId, id: 'published-q', categoryId: category.id, category: category.name }],
+			surveys: [{ id: surveyId, publishedQuestions: [{ id: 'snapshot-q', categoryId: category.id, category: category.name }] }]
+		});
+
+		await updateCategory(database as never, category.id, { skippable: true });
+
+		expect(collections.questions.documents[0]?.skippable).toBe(true);
+		expect(collections.publishedQuestions.documents[0]?.skippable).toBe(true);
+		const embedded = collections.surveys.documents[0]?.publishedQuestions as Document[] | undefined;
+		expect(embedded?.[0]?.skippable).toBe(true);
+	});
+
 	it('renames a category, synchronizes legacy strings, and updates display position', async () => {
 		const { database, collections } = createDatabase({ questions: [
 			{ surveyId, id: 'q1', category: 'Practice', categoryId: 'placeholder', prompt: 'Keep', status: 'draft', displayPosition: 2, showWhen: { questionId: 'root', optionId: 'yes' } }
@@ -251,6 +343,21 @@ describe('category CRUD', () => {
 
 		await updateCategory(database as never, category.id, { name: 'architecture' });
 		expect(collections.questions.documents[0]?.category).toBe('architecture');
+	});
+
+	it('stores, trims, and clears a category skip button label', async () => {
+		const { database, collections } = createDatabase();
+		const category = await createCategory(database as never, { surveyId, name: 'Practice' });
+
+		const updated = await updateCategory(database as never, category.id, { skipButtonText: '  Skip Practice  ' });
+		expect(updated.skipButtonText).toBe('Skip Practice');
+		expect(collections.categories.documents.find((document) => document.id === category.id)?.skipButtonText).toBe('Skip Practice');
+
+		const cleared = await updateCategory(database as never, category.id, { skipButtonText: '' });
+		expect(cleared.skipButtonText).toBeUndefined();
+		expect(collections.categories.documents.find((document) => document.id === category.id)).not.toHaveProperty('skipButtonText');
+		await expect(updateCategory(database as never, category.id, { skipButtonText: 'x'.repeat(81) }))
+			.rejects.toThrow('Skip button text must be 80 characters or fewer');
 	});
 
 	it('backfills legacy question references before renaming a category', async () => {
@@ -369,12 +476,17 @@ describe('category CRUD', () => {
 		await expect(deleteCategory(database as never, 'missing')).rejects.toBeInstanceOf(CategoryNotFoundError);
 	});
 
-	it('protects Uncategorized and rejects deletion while a question references a category', async () => {
+	it('protects both reserved categories from changes and rejects deletion while a question references a category', async () => {
 		const { database, collections } = createDatabase();
 		const categories = await listCategories(database as never);
-		const uncategorized = categories.find((category) => category.system);
-		expect(uncategorized).toBeDefined();
-		await expect(deleteCategory(database as never, uncategorized!.id)).rejects.toBeInstanceOf(CategoryProtectedError);
+		const reserved = categories.filter((category) => category.system);
+		expect(reserved.map((category) => category.name)).toEqual(expect.arrayContaining(['Uncategorized', 'Retired']));
+		for (const category of reserved) {
+			await expect(updateCategory(database as never, category.id, { name: 'Changed' })).rejects.toBeInstanceOf(CategoryProtectedError);
+			await expect(updateCategory(database as never, category.id, { displayPosition: 10 })).rejects.toBeInstanceOf(CategoryProtectedError);
+			await expect(updateCategory(database as never, category.id, { skippable: true })).rejects.toBeInstanceOf(CategoryProtectedError);
+			await expect(deleteCategory(database as never, category.id)).rejects.toBeInstanceOf(CategoryProtectedError);
+		}
 
 		const inUse = await createCategory(database as never, { surveyId, name: 'Practice' });
 		collections.questions.documents.push({ surveyId, id: 'q1', categoryId: inUse.id, category: 'Practice' });
@@ -389,6 +501,17 @@ describe('category CRUD', () => {
 		collections.publishedQuestions.documents.push({ surveyId, id: 'published-q1', categoryId: inUse.id, category: 'Practice' });
 
 		await expect(deleteCategory(database as never, inUse.id)).rejects.toBeInstanceOf(CategoryInUseError);
+	});
+
+	it('explains whether live questions or only the published survey block a deletion', async () => {
+		const { database, collections } = createDatabase();
+		const live = await createCategory(database as never, { surveyId, name: 'Live' });
+		const stale = await createCategory(database as never, { surveyId, name: 'Stale' });
+		collections.questions.documents.push({ surveyId, id: 'q-live', categoryId: live.id, category: 'Live' });
+		collections.publishedQuestions.documents.push({ surveyId, id: 'q-stale', categoryId: stale.id, category: 'Stale' });
+
+		await expect(deleteCategory(database as never, live.id)).rejects.toThrow('The category is in use by one or more questions');
+		await expect(deleteCategory(database as never, stale.id)).rejects.toThrow(categoryInPublishedSurveyMessage);
 	});
 
 	it('rejects deletion while a published snapshot retains a legacy category name', async () => {

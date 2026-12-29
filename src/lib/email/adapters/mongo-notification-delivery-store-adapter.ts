@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from 'mongodb';
-import { createUnsubscribeToken } from './unsubscribe';
-import { deliveryFromDocument } from './notification-service';
-import { getEligibleRecipients } from './recipient-eligibility';
-import type { EmailRecipient, NotificationDelivery, NotificationDeliveryStore } from './types';
+import { createUnsubscribeToken } from '../unsubscribe';
+import { deliveryFromDocument } from '../notification-service';
+import { getEligibleRecipients } from '../recipient-eligibility';
+import type { NotificationDeliveryStorePort } from '../ports/notification-delivery-store-port';
+import type { EmailRecipient, NotificationDelivery } from '../types';
 
 function isDuplicateKeyError(cause: unknown): boolean {
 	return typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 11000;
 }
 
-export class MongoNotificationDeliveryStore implements NotificationDeliveryStore {
+export class MongoNotificationDeliveryStoreAdapter implements NotificationDeliveryStorePort {
 	private uniqueIndexReady: Promise<void> | undefined;
 
 	private async ensureUniqueIndex(): Promise<void> {

@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import mainLogo from '#lib/assets/main logo transparency-01.png';
 	import TeamMemberCard from '../../lib/components/TeamMemberCard.svelte';
 	import { fetchTeamMembers } from '../../lib/team-client';
 	import type { TeamMember } from '../../lib/team';
+	import { getLocaleContext } from '../../lib/locales/context.svelte';
+	import { translationsFor } from '../../lib/locales';
 
+	const localeContext = getLocaleContext() ?? { locale: 'en' as const, setLocale: () => {} };
+	const t = $derived(translationsFor(localeContext.locale).pageUi.about);
 	let members = $state<TeamMember[]>([]);
 	let loading = $state(true);
 	let error = $state('');
@@ -11,8 +16,8 @@
 	onMount(async () => {
 		try {
 			members = await fetchTeamMembers();
-		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Unable to load team members';
+		} catch {
+			error = t.loadError;
 		} finally {
 			loading = false;
 		}
@@ -20,64 +25,52 @@
 </script>
 
 <svelte:head>
-	<title>About — State of Software Architecture</title>
-	<meta name="description" content="Purpose, scope, methodology, participation expectations, and privacy for the State of Software Architecture Survey." />
+	<title>{t.pageTitle}</title>
+	<meta name="description" content={t.pageDescription} />
 </svelte:head>
 
 <section class="page-hero">
-	<p class="eyebrow">About the study</p>
-	<h1>Architecture practice, <span>in context.</span></h1>
-	<p class="lead">A clear and practical view of how software architecture is understood, practiced, and evolving across teams worldwide.</p>
+	<p class="eyebrow">{t.eyebrow}</p>
+	<h1>{t.title} <span>{t.titleAccent}</span></h1>
+	<p class="lead">{t.lead}</p>
 </section>
 
 <section class="content-grid">
-	<article class="feature-card wide">
+	<article class="feature-card">
 		<p class="card-index">01</p>
-		<h2>Purpose</h2>
-		<p>Map the methods, systems, decisions, organizational conditions, and individual experiences shaping software architecture today.</p>
+		<h2>{t.purposeTitle}</h2>
+		{#each t.purposeParagraphs as paragraph}<p>{paragraph}</p>{/each}
+	</article>
+	<article class="feature-card logo-card">
+		<img src={mainLogo} alt={t.logoAlt} />
 	</article>
 	<article class="feature-card">
 		<p class="card-index">02</p>
-		<h2>Scope</h2>
-		<p>The survey is designed for architects and practitioners across industries, organization sizes, technical domains, and career stages.</p>
+		<h2>{t.scopeTitle}</h2>
+		{#each t.scopeParagraphs as paragraph}<p>{paragraph}</p>{/each}
+		<ul>{#each t.disciplines as discipline}<li>{discipline}</li>{/each}</ul>
+		<p>{t.discordHelp} <a href="https://discord.gg/JwRnNhjGBt" target="_blank" rel="noopener noreferrer">{t.discordLink}</a></p>
 	</article>
 	<article class="feature-card">
 		<p class="card-index">03</p>
-		<h2>Privacy</h2>
-		<p>Individual responses remain private. Public findings are aggregated and withheld where groups are too small or sensitive to report responsibly.</p>
+		<h2>{t.privacyTitle}</h2>
+		<p>{t.privacyBody}</p>
 	</article>
-</section>
-
-<section class="method-section">
-	<div>
-		<p class="eyebrow">Methodology</p>
-		<h2>Designed for useful signals, not hype.</h2>
-	</div>
-	<ol class="method-list">
-		<li><span>01</span><div><h3>Collect</h3><p>Participants contribute context about their role, environment, and architecture decisions.</p></div></li>
-		<li><span>02</span><div><h3>Analyze</h3><p>Responses are reviewed for patterns and responsible sample limitations.</p></div></li>
-		<li><span>03</span><div><h3>Publish</h3><p>Approved findings are shared in an understandable, privacy-preserving format.</p></div></li>
-	</ol>
 </section>
 
 <section id="team" class="team-section" aria-labelledby="team-heading">
 	<div class="team-intro">
-		<p class="eyebrow">The survey team</p>
-		<h2 id="team-heading">Meet the <span>team.</span></h2>
-		<p class="lead">A small group making architecture practice easier to understand, discuss, and improve.</p>
-	</div>
-
-	<div class="section-heading">
-		<p class="eyebrow">People behind the study</p>
-		<h2>Different perspectives.<br /><span>One shared picture.</span></h2>
+		<p class="eyebrow">{t.teamEyebrow}</p>
+		<h2 id="team-heading">{t.teamTitle} <span>{t.teamTitleAccent}</span></h2>
+		<p class="lead">{t.teamLead}</p>
 	</div>
 
 	{#if loading}
-		<p role="status">Loading team members…</p>
+		<p role="status">{t.loading}</p>
 	{:else if error}
 		<p class="form-error" role="alert">{error}</p>
 	{:else if members.length === 0}
-		<p>No team members have been added yet.</p>
+		<p>{t.empty}</p>
 	{:else}
 		<div class="member-grid">
 			{#each members as member (member.id)}
@@ -89,10 +82,10 @@
 
 <section class="participation-panel">
 	<div>
-		<p class="eyebrow">Participation</p>
-		<h2>Your perspective belongs here.</h2>
+		<p class="eyebrow">{t.participationEyebrow}</p>
+		<h2>{t.participationTitle}</h2>
 	</div>
-	<a class="button primary" href="/survey">Take the survey <span aria-hidden="true">↗</span></a>
+	<a class="button primary" href="/survey">{t.takeSurvey} <span aria-hidden="true">↗</span></a>
 </section>
 
 <style>
@@ -104,14 +97,23 @@
 		margin-bottom: 44px;
 	}
 
-	.team-section > .section-heading {
-		margin-bottom: 44px;
-	}
-
 	.member-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 		gap: 20px;
+	}
+
+	.logo-card {
+		display: grid;
+		place-items: center;
+		padding: 44px;
+	}
+
+	.logo-card img {
+		width: 100%;
+		max-width: auto;
+		height: auto;
+		object-fit: contain;
 	}
 
 	@media (max-width: 560px) {
