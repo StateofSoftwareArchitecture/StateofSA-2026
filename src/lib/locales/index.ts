@@ -10,7 +10,7 @@ export const localeLabels: Record<Locale, string> = {
 	en: 'EN',
 	'pt-BR': 'PT-BR',
 	es: 'ES',
-	'uk-UA': 'UK-UA'
+	'uk-UA': 'UK'
 };
 export const localeCookieName = 'stateofsa-locale';
 
