@@ -98,6 +98,10 @@ describe('server hook composition', () => {
 		await expect(handle({ event: requestEvent, resolve } as never)).rejects.toMatchObject({
 			status: 303,
 			location: '/login?redirectTo=%2Fadmin%3Ftab%3Dusers'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
 	it('keeps ordinary unauthenticated survey requests protected', async () => {
 		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
 		const resolve = vi.fn(async () => new Response('should not resolve'));
