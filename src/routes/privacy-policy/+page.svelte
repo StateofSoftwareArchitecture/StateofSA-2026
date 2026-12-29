@@ -145,5 +145,4 @@
 <p>If you have questions about this policy or how we handle your personal information, or want to use your privacy rights, you can contact State of Software Architecture Survey:</p>
 <ul><li>By email: <strong>chris@stateofsoftwarearchitecture.com</strong></li></ul>
 <p>Please do not send us passwords, full card numbers or other confidential information you do not need to share.</p>
-</div>
 </article>

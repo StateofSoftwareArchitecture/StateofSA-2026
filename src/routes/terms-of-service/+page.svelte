@@ -77,5 +77,4 @@
 <h2>12. Contact us</h2>
 <p>If you have questions about these terms or need help with our services, you can contact State of Software Architecture Survey:</p>
 <ul><li>By email: <strong>chris@stateofsoftwarearchitecture.com</strong></li></ul>
-</div>
 </article>
