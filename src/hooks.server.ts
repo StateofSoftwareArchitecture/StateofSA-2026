@@ -24,9 +24,8 @@ const applicationHandle: Handle = async ({ event, resolve }) => {
 	const routeId = event.route.id;
 	const allowInvitePreview = routeId === '/survey' && event.request.method === 'GET' && event.url.searchParams.has('invite');
 	if (routeId && protectedRoutes.has(routeId)) {
-		if (!event.locals.user && !allowInvitePreview) {
-			const requestSearch = new URL(event.request.url).search;
-			const redirectTo = `${event.url.pathname}${requestSearch}`;
+		if (!event.locals.user) {
+			const redirectTo = `${event.url.pathname}${event.url.search}`;
 			redirect(303, `/login?redirectTo=${encodeURIComponent(redirectTo)}`);
 		}
 		if (adminRoutes.has(routeId) && !event.locals.user?.roles.includes('admin')) {
