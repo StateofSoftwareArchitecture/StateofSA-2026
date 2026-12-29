@@ -87,6 +87,19 @@ describe('server hook composition', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
+	it('does not preserve SvelteKit internal data-request parameters in login redirects', async () => {
+		vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
+		const resolve = vi.fn(async () => new Response('should not resolve'));
+		const requestEvent = event('/admin', 'http://localhost/admin/__data.json?x-sveltekit-invalidated=100');
+		requestEvent.url = new URL('http://localhost/admin?tab=users');
+
+		await expect(handle({ event: requestEvent, resolve } as never)).rejects.toMatchObject({
+			status: 303,
+			location: '/login?redirectTo=%2Fadmin%3Ftab%3Dusers'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
 	it('returns the existing forbidden error for non-admin users on admin routes', async () => {
 		vi.mocked(getAuthenticatedUser).mockResolvedValue(authenticatedUser(['participant']));
 		const resolve = vi.fn(async () => new Response('should not resolve'));

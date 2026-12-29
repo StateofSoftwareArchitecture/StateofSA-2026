@@ -21,8 +21,7 @@ const applicationHandle: Handle = async ({ event, resolve }) => {
 	const routeId = event.route.id;
 	if (routeId && protectedRoutes.has(routeId)) {
 		if (!event.locals.user) {
-			const requestSearch = new URL(event.request.url).search;
-			const redirectTo = `${event.url.pathname}${requestSearch}`;
+			const redirectTo = `${event.url.pathname}${event.url.search}`;
 			redirect(303, `/login?redirectTo=${encodeURIComponent(redirectTo)}`);
 		}
 		if (adminRoutes.has(routeId) && !event.locals.user.roles.includes('admin')) {

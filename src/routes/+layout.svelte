@@ -81,6 +81,8 @@
 		<a href="/about">About</a>
 		<a href="/contact">Contact</a>
 		<a href="/survey">Survey portal</a>
+		<a href="/privacy-policy">Privacy</a>
+		<a href="/terms-of-service">Terms</a>
 		{#if data.user?.roles.includes('admin')}<a href="/admin">Administration</a><a href="/admin/team">Team management</a>{/if}
 	</div>
 	<p class="copyright">© 2026 State of Software Architecture</p>
